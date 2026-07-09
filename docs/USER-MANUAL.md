@@ -1,0 +1,90 @@
+# User Manual — WM GroupMe Prayer-Gathering Post
+
+How to use and adjust the automatic GroupMe post. For normal changes you never touch code — you
+just keep your schedule sheet up to date.
+
+---
+
+## What it does automatically
+
+Every evening at **7:00 PM (Las Vegas time)** it looks up **tomorrow** in your
+*2026 Schedule – Prayer Gathering* Google Sheet and posts to the Work Mission GroupMe:
+
+- **A gathering day** →
+  > 🙏 Tomorrow's WM Prayer Gathering — Friday, July 10
+  > Host: B. Elias Irias
+  >
+  > 7:00 AM Prayer Gathering
+  > Join Zoom Meeting
+  > (Zoom link)
+  >
+  > Meeting ID: 825 8673 6166
+  > Passcode: PRAY
+  >
+  > Let's walk with Mother 24 hours a day! God bless you!
+- **A "Prayer Daily" (holiday) day** → *"There is no meeting tomorrow. Please complete the Pray
+  Daily app in place of WM Prayer Gathering."* (plus the closing line)
+- **A day still needing a host** → same as a gathering, but *"Host: still needed — please
+  volunteer!"*
+- **A day with nothing scheduled** (weekends/gaps) → **no post.**
+
+The post appears from your GroupMe **bot** (name and picture you chose).
+
+---
+
+## How the host is chosen each day
+
+It is **not** stored anywhere in this project. Each night the function reads *tomorrow's row* from
+your Google Sheet (through the prayer app's live copy of it) and uses whatever host name is there.
+So the only thing you maintain is the sheet — exactly as you already do:
+
+- Put a member's name in a date → that person is posted as the host.
+- Put `PRAY DAILY APP` → the holiday "no meeting" notice is posted.
+- Put `VOLUNTEER` → the "host still needed" version is posted.
+- Leave a day out → nothing is posted.
+
+Changes you make in the sheet show up automatically (within a few minutes the app re-syncs).
+
+---
+
+## Common changes
+
+- **Who's hosting / holidays:** edit the Google Sheet. Nothing else to do.
+- **The Zoom link, Meeting ID, or Passcode:** the link comes from the prayer app's settings
+  (`mpg_app/settings.zoomUrl`); the Meeting ID and Passcode are constants near the top of
+  `functions/index.js` (`MEETING_ID`, `PASSCODE`). Ask Claude to change them and redeploy.
+- **The wording / closing line / 7:00 PM time:** in `functions/index.js` — `buildMessage()` for
+  wording and the `'0 19 * * *'` schedule for the time. Change and redeploy.
+- **Which GroupMe group it posts to:** that is set by **which group the bot belongs to.** To move
+  it to a different group, make a bot in that group and update the `GROUPME_BOT_ID` secret (see the
+  Setup Guide, "Go live").
+- **The bot's name or picture:** change them at https://dev.groupme.com/bots (picture must be
+  uploaded to GroupMe's own image service — see the Setup Guide).
+
+---
+
+## Check what it will post (safe, never posts)
+
+Open the preview link in a browser (address is printed when it's deployed), adding a date:
+
+```
+https://us-central1-lv-wm-prayer.cloudfunctions.net/wmGroupmePostPreview?date=2026-07-10
+```
+
+It returns the date, the host, whether it would post, and the exact text — try a gathering date, a
+holiday date (e.g. `2026-01-01`), and a weekend to see all outcomes.
+
+## Send a real test post
+
+Post through the bot with a one-liner (this really posts to the bot's group):
+
+```bash
+curl -X POST https://api.groupme.com/v3/bots/post \
+  -H 'Content-Type: application/json' \
+  -d '{"bot_id":"<YOUR_BOT_ID>","text":"test"}'
+```
+
+## If posts stop
+
+Check the function logs in the Firebase Console → **Functions → wmGroupmePost → Logs**, and confirm
+the bot still exists at https://dev.groupme.com/bots.

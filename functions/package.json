@@ -1,0 +1,13 @@
+{
+  "name": "wm-groupme-prayer-post",
+  "description": "Automatic nightly GroupMe post about the next day's WM Prayer Gathering (deploys to Firebase project lv-wm-prayer)",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.0"
+  }
+}

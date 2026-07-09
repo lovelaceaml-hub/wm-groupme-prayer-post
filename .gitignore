@@ -1,0 +1,14 @@
+# system
+.DS_Store
+
+# node dependencies (installed on deploy)
+functions/node_modules/
+node_modules/
+
+# secrets / local config
+.env
+.env*.local
+serviceAccount*.json
+
+# logs
+*.log
