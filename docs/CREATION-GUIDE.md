@@ -31,17 +31,21 @@ Google Sheet into Firestore. This project only reads it, so the two stay in step
 ## The code — `functions/index.js`
 
 - **`wmGroupmePost`** — `onSchedule('0 19 * * *', { timeZone: 'America/Los_Angeles' })`, region
-  `us-central1`. Computes *tomorrow* (Pacific), reads `mpg_schedule/{date}` and applies
-  `mpg_overrides/{date}` (an approved override host wins, mirroring the app's `effectiveHost`),
-  builds the text, and posts it. Writes `mpg_sent/{date}` so a retry/redeploy can't double-post;
-  prunes those markers after 30 days.
-- **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, host, willPost, text}`
-  for any `?date=`. Used to check wording safely; it never posts.
-- **`buildMessage(iso, host, event, zoom)`** — the three message shapes (gathering / holiday /
-  volunteer), each ending with the closing line. Meeting ID and Passcode are the constants
-  `MEETING_ID` / `PASSCODE`; the Zoom link comes from `mpg_app/settings.zoomUrl`.
-- Date helpers (`laToday`, `addDaysISO`, `fmtDate`) keep everything anchored to the Pacific
-  calendar and DST-safe.
+  `us-central1`. Computes *tomorrow* (Pacific) and calls `composePost()`, then posts it. Writes
+  `mpg_sent/{date}` so a retry/redeploy can't double-post; prunes those markers after 30 days.
+- **`composePost(tomorrowIso)`** — branches on `dowOf(tomorrow)`:
+  - Mon–Fri → the featured `buildFeature()` block (gathering / holiday / volunteer, override host
+    wins) plus a `📅 Rest of this week:` list of the remaining weekday hosts (through Friday).
+  - Saturday (i.e. the **Friday** run) → a `📅 Hosts next week:` preview of next Mon–Fri.
+  - Sunday (the **Saturday** run) → nothing.
+  - The week lists use `getDays()` — one batched `db.getAll` over the schedule + override docs,
+    dropping days with no host; `lineForDay()` formats each row.
+- **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, willPost, text}` (the
+  full composed post) for any `?date=`. Used to check every scenario safely; it never posts.
+- **Constants:** Meeting ID / Passcode are `MEETING_ID` / `PASSCODE`; the closing `TAGLINE` ends
+  every post; the Zoom link comes from `mpg_app/settings.zoomUrl`.
+- Date helpers (`laToday`, `addDaysISO`, `dowOf`, `fmtDate`, `shortDate`) keep everything anchored
+  to the Pacific calendar and DST-safe.
 
 ## Secrets & config
 

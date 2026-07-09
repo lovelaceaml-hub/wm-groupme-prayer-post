@@ -18,13 +18,22 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
 - `firebase.json` / `.firebaserc` — deploy config (targets `lv-wm-prayer`).
 - `docs/` — plain-language **User Manual**, **Setup Guide**, and **Creation Guide**.
 
-## The three kinds of post
-| Tomorrow is… | The post |
+## What it posts
+
+**Weeknights (Sun–Thu, 7 PM)** — the next day's gathering **plus a "Rest of this week" list** of
+the remaining weekday hosts:
+
+| Tomorrow is… | The featured block |
 | --- | --- |
 | A gathering (a member is hosting) | Host + 7:00 AM + Join Zoom Meeting + Meeting ID + Passcode |
 | A **Prayer Daily** (holiday) day | "There is no meeting tomorrow. Please complete the Pray Daily app…" |
 | A volunteer slot | Same as a gathering, but "Host: still needed — please volunteer!" |
-| Nothing scheduled | Nothing is posted |
+
+In the week list, each day shows `Wkdy, Mon D — Host` (holiday → "No meeting (holiday)", volunteer →
+"Volunteer needed"; days with nothing scheduled are skipped).
+
+**Friday (7 PM)** — instead of a next-day feature, it posts **next week's host lineup** (Mon–Fri)
+with the standing Zoom block. **Saturday** posts nothing.
 
 Every post ends with: *"Let's walk with Mother 24 hours a day! God bless you!"*
 

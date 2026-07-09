@@ -28,6 +28,13 @@ Every evening at **7:00 PM (Las Vegas time)** it looks up **tomorrow** in your
   volunteer!"*
 - **A day with nothing scheduled** (weekends/gaps) → **no post.**
 
+On **Sunday–Thursday** nights, the post also adds a **"Rest of this week"** list of the remaining
+weekday hosts (e.g. `Wed, Jul 22 — B. Paul Jasinto`; holidays show "No meeting (holiday)",
+volunteer days show "Volunteer needed").
+
+On **Friday** nights it posts **"Next week's hosts"** — the whole Mon–Fri lineup for the coming
+week, with the Zoom block once. **Saturday** posts nothing.
+
 The post appears from your GroupMe **bot** (name and picture you chose).
 
 ---
