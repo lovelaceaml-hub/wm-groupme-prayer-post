@@ -3,13 +3,17 @@
 /* ============================================================================
    WM Prayer Gathering — automatic GroupMe post
    ----------------------------------------------------------------------------
-   Every evening at 7:00 PM Pacific this posts a reminder to the Work Mission
-   GroupMe about the NEXT day's prayer gathering, reusing the same schedule the
-   morning-prayer-app already keeps in Firestore. Three outcomes:
+   Runs every evening at 7:00 PM Pacific and posts to the Work Mission GroupMe,
+   reusing the schedule the morning-prayer-app keeps in Firestore.
 
-     • a member is hosting  -> gathering reminder (host + 7:00 AM + Zoom link)
-     • PRAY DAILY APP day   -> "no meeting tomorrow, use the Pray Daily app"
-     • nothing scheduled    -> no post at all
+   What it posts, by the evening it runs:
+     • Sun–Thu : tomorrow's gathering (host + 7:00 AM + Zoom), PLUS a
+                 "Rest of this week" list of the remaining weekday hosts.
+     • Friday  : "Next week's hosts" preview (Mon–Fri) + the standing Zoom block.
+     • Saturday: nothing (tomorrow is Sunday — no gathering).
+
+   Per day, the host comes from the sheet: a member name = gathering,
+   PRAY DAILY APP = holiday, VOLUNTEER = open slot, absent = skipped/no post.
 
    Data model (written by morning-prayer-app/app.js):
      mpg_schedule/{YYYY-MM-DD}  { date, host, event, reading, ... }
@@ -46,6 +50,8 @@ const DEFAULT_ZOOM_URL =
 const MEETING_ID = '825 8673 6166';
 const PASSCODE = 'PRAY';
 
+const TAGLINE = '\n\nLet’s walk with Mother 24 hours a day! God bless you!';
+
 /* ---- date helpers (all anchored to Pacific / the schedule's calendar) ---- */
 
 // Today's date in America/Los_Angeles as YYYY-MM-DD (en-CA formats that way).
@@ -63,48 +69,123 @@ function addDaysISO(iso, n) {
   return dt.toISOString().slice(0, 10);
 }
 
-// "Monday, June 29" for a YYYY-MM-DD (stable regardless of server timezone).
+// Day of week for a YYYY-MM-DD: 0=Sun … 6=Sat.
+function dowOf(iso) {
+  return new Date(iso + 'T12:00:00Z').getUTCDay();
+}
+
+// "Monday, June 29" (used for the featured day header).
 function fmtDate(iso) {
   return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', {
     weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC'
   });
 }
 
-/* ---- message text for a given day ---- */
-function buildMessage(iso, host, event, zoom) {
-  const when = fmtDate(iso);
-  const tagline = '\n\nLet’s walk with Mother 24 hours a day! God bless you!';
+// "Tue, Jul 21" (used in the week lists).
+function shortDate(iso) {
+  return new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'
+  });
+}
+
+/* ---- schedule reads (override host wins, mirroring the app's effectiveHost) ---- */
+
+// Effective host/event for one day.
+async function effectiveDay(iso) {
+  const [s, o] = await Promise.all([
+    db.collection('mpg_schedule').doc(iso).get(),
+    db.collection('mpg_overrides').doc(iso).get()
+  ]);
+  const entry = s.exists ? (s.data() || {}) : null;
+  const ov = o.exists ? (o.data() || {}) : null;
+  const host = (ov && ov.host) ? ov.host : (entry ? (entry.host || '') : '');
+  const event = entry ? (entry.event || '') : '';
+  return { host, event };
+}
+
+// Effective host for many days in one batched read; returns only days that have
+// a host (absent days are dropped), in the order given.
+async function getDays(isoList) {
+  if (!isoList.length) return [];
+  const schedRefs = isoList.map(iso => db.collection('mpg_schedule').doc(iso));
+  const ovRefs = isoList.map(iso => db.collection('mpg_overrides').doc(iso));
+  const snaps = await db.getAll(...schedRefs, ...ovRefs);
+  const n = isoList.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const s = snaps[i], o = snaps[n + i];
+    const entry = s.exists ? (s.data() || {}) : null;
+    const ov = o.exists ? (o.data() || {}) : null;
+    const host = (ov && ov.host) ? ov.host : (entry ? (entry.host || '') : '');
+    if (host) out.push({ iso: isoList[i], host });
+  }
+  return out;
+}
+
+/* ---- text building ---- */
+
+function zoomBlock(zoom) {
+  return GATHERING_TIME + ' Prayer Gathering\n' +
+    'Join Zoom Meeting\n' + zoom + '\n\n' +
+    'Meeting ID: ' + MEETING_ID + '\n' +
+    'Passcode: ' + PASSCODE;
+}
+
+// The featured "tomorrow" block (no tagline — that's added when composing).
+function buildFeature(iso, host, zoom) {
   if (host === APP_HOST) {
-    return 'There is no meeting tomorrow. Please complete the Pray Daily app in place of WM Prayer Gathering.' + tagline;
+    return 'There is no meeting tomorrow. Please complete the Pray Daily app in place of WM Prayer Gathering.';
   }
   const hostLine = host === OPEN_HOST
     ? 'Host: still needed — please volunteer!'
     : 'Host: ' + host;
-  return '🙏 Tomorrow’s WM Prayer Gathering — ' + when + '\n' +
-    hostLine + '\n\n' +
-    GATHERING_TIME + ' Prayer Gathering\n' +
-    'Join Zoom Meeting\n' +
-    zoom + '\n\n' +
-    'Meeting ID: ' + MEETING_ID + '\n' +
-    'Passcode: ' + PASSCODE + tagline;
+  return '🙏 Tomorrow’s WM Prayer Gathering — ' + fmtDate(iso) + '\n' +
+    hostLine + '\n\n' + zoomBlock(zoom);
 }
 
-/* ---- decide what (if anything) to post for a date ----
-   Mirrors the app's effectiveHost(): an override host wins over the sheet. */
-async function computePost(iso) {
-  const [schedSnap, ovSnap, setSnap] = await Promise.all([
-    db.collection('mpg_schedule').doc(iso).get(),
-    db.collection('mpg_overrides').doc(iso).get(),
-    db.collection('mpg_app').doc('settings').get()
-  ]);
-  const entry = schedSnap.exists ? (schedSnap.data() || {}) : null;
-  const ov = ovSnap.exists ? (ovSnap.data() || {}) : null;
-  const host = (ov && ov.host) ? ov.host : (entry ? (entry.host || '') : '');
-  const event = entry ? (entry.event || '') : '';
-  const zoom = (setSnap.exists && setSnap.data().zoomUrl) || DEFAULT_ZOOM_URL;
+// One line in a week list.
+function lineForDay(iso, host) {
+  const d = shortDate(iso);
+  if (host === APP_HOST) return d + ' — No meeting (holiday)';
+  if (host === OPEN_HOST) return d + ' — Volunteer needed';
+  return d + ' — ' + host;
+}
 
-  if (!host) return { date: iso, host: '', willPost: false, text: '' };
-  return { date: iso, host, willPost: true, text: buildMessage(iso, host, event, zoom) };
+/* ---- compose the whole post for a given "tomorrow" date ---- */
+async function composePost(tomorrowIso) {
+  const setSnap = await db.collection('mpg_app').doc('settings').get();
+  const zoom = (setSnap.exists && setSnap.data().zoomUrl) || DEFAULT_ZOOM_URL;
+  const dow = dowOf(tomorrowIso);
+
+  // Saturday-evening run (tomorrow = Sunday): never post.
+  if (dow === 0) return { date: tomorrowIso, willPost: false, text: '' };
+
+  // Friday-evening run (tomorrow = Saturday): next week's hosts (Mon–Fri).
+  if (dow === 6) {
+    const nextMon = addDaysISO(tomorrowIso, 2);
+    const week = [0, 1, 2, 3, 4].map(k => addDaysISO(nextMon, k));
+    const days = await getDays(week);
+    if (!days.length) return { date: tomorrowIso, willPost: false, text: '' };
+    const header = '🙏 Next week’s WM Prayer Gatherings — ' + GATHERING_TIME + ' daily\n' +
+      'Join Zoom Meeting\n' + zoom + '\n\n' +
+      'Meeting ID: ' + MEETING_ID + '\n' + 'Passcode: ' + PASSCODE;
+    const list = '📅 Hosts next week:\n' + days.map(d => lineForDay(d.iso, d.host)).join('\n');
+    return { date: tomorrowIso, willPost: true, text: header + '\n\n' + list + TAGLINE };
+  }
+
+  // Mon–Fri run: featured tomorrow + the rest of this week (through Friday).
+  const feat = await effectiveDay(tomorrowIso);
+  if (!feat.host) return { date: tomorrowIso, willPost: false, text: '' };
+  let text = buildFeature(tomorrowIso, feat.host, zoom);
+
+  const restCount = 5 - dow; // weekdays after tomorrow, through Friday
+  const restDates = [];
+  for (let k = 1; k <= restCount; k++) restDates.push(addDaysISO(tomorrowIso, k));
+  const restDays = await getDays(restDates);
+  if (restDays.length) {
+    text += '\n\n📅 Rest of this week:\n' + restDays.map(d => lineForDay(d.iso, d.host)).join('\n');
+  }
+  return { date: tomorrowIso, willPost: true, text: text + TAGLINE };
 }
 
 /* ---- GroupMe Bot API ---- */
@@ -125,9 +206,9 @@ exports.wmGroupmePost = onSchedule(
   { schedule: '0 19 * * *', timeZone: TZ, region: REGION, secrets: [GROUPME_BOT_ID] },
   async () => {
     const iso = addDaysISO(laToday(new Date()), 1); // tomorrow
-    const info = await computePost(iso);
+    const info = await composePost(iso);
     if (!info.willPost) {
-      logger.info('wmGroupmePost: nothing scheduled — no post', { date: iso });
+      logger.info('wmGroupmePost: nothing to post', { date: iso });
       return;
     }
     const marker = db.collection('mpg_sent').doc(iso);
@@ -137,7 +218,7 @@ exports.wmGroupmePost = onSchedule(
     }
     await postToGroupMe(GROUPME_BOT_ID.value(), info.text);
     await marker.set({ t: Date.now(), text: info.text });
-    logger.info('wmGroupmePost: posted', { date: iso, host: info.host });
+    logger.info('wmGroupmePost: posted', { date: iso });
 
     // prune dedup markers older than 30 days
     const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
@@ -147,16 +228,15 @@ exports.wmGroupmePost = onSchedule(
 );
 
 /* ---- 2. preview endpoint (read-only, never posts) ----
-   Lets us verify the exact text for any date, e.g. to confirm the holiday and
-   no-post cases without touching real data or the group:
-     /wmGroupmePostPreview            -> tomorrow
-     /wmGroupmePostPreview?date=2026-01-01
-   Returns JSON { date, host, willPost, text }. The schedule is already
-   world-readable via Firestore rules, so this exposes nothing new. */
+   Returns the exact composed post for any "tomorrow" date as JSON, so every
+   scenario can be checked safely:
+     /wmGroupmePostPreview                 -> tomorrow (what runs tonight)
+     /wmGroupmePostPreview?date=2026-07-20 -> the post featuring Mon Jul 20
+   The schedule is already world-readable via Firestore rules. */
 exports.wmGroupmePostPreview = onRequest({ region: REGION }, async (req, res) => {
   const q = (req.query.date || '').toString();
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : addDaysISO(laToday(new Date()), 1);
-  const info = await computePost(iso);
+  const info = await composePost(iso);
   res.set('Cache-Control', 'no-store');
   res.json(info);
 });
