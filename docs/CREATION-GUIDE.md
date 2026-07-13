@@ -26,7 +26,8 @@ Firebase (project lv-wm-prayer)
 ```
 
 Data comes from the **morning-prayer-app**, which syncs the *2026 Schedule – Prayer Gathering*
-Google Sheet into Firestore. This project only reads it, so the two stay in step automatically.
+Google Sheet (into `mpg_schedule`) and the *PWP Card 2026* Google Sheet (into `mpg_app/pwp`)
+into Firestore. This project only reads them, so they stay in step automatically.
 
 ## The code — `functions/index.js`
 
@@ -35,11 +36,18 @@ Google Sheet into Firestore. This project only reads it, so the two stay in step
   `mpg_sent/{date}` so a retry/redeploy can't double-post; prunes those markers after 30 days.
 - **`composePost(tomorrowIso)`** — branches on `dowOf(tomorrow)`:
   - Mon–Fri → the featured `buildFeature()` block (gathering / holiday / volunteer, override host
-    wins) plus a `📅 Rest of this week:` list of the remaining weekday hosts (through Friday).
-  - Saturday (i.e. the **Friday** run) → a `📅 Hosts next week:` preview of next Mon–Fri.
+    wins), then `readingBlock()` (tomorrow's `reading` + `readingUrl`) and `pwpGoalsBlock()` for
+    the current week, plus a `📅 Rest of this week:` list of the remaining weekday hosts. On the
+    **Sunday** run (tomorrow = Monday, `dow === 1`) it also appends `monthThemeBlock()` — the
+    once-a-week monthly-theme reminder.
+  - Saturday (i.e. the **Friday** run) → a `📅 Hosts next week:` preview of next Mon–Fri, followed
+    by `pwpGoalsBlock()` for **next** week.
   - Sunday (the **Saturday** run) → nothing.
   - The week lists use `getDays()` — one batched `db.getAll` over the schedule + override docs,
     dropping days with no host; `lineForDay()` formats each row.
+  - PWP goals come from `pwpWeeks()` (reads `mpg_app/pwp.weeks`) and `pwpWeekFor(iso, weeks)`
+    (the week whose `startDate..endDate` contains the day). Every new block returns `''` when its
+    data is missing, so posts degrade gracefully.
 - **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, willPost, text}` (the
   full composed post) for any `?date=`. Used to check every scenario safely; it never posts.
 - **Constants:** Meeting ID / Passcode are `MEETING_ID` / `PASSCODE`; the closing `TAGLINE` ends

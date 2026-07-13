@@ -16,9 +16,11 @@
    PRAY DAILY APP = holiday, VOLUNTEER = open slot, absent = skipped/no post.
 
    Data model (written by morning-prayer-app/app.js):
-     mpg_schedule/{YYYY-MM-DD}  { date, host, event, reading, ... }
+     mpg_schedule/{YYYY-MM-DD}  { date, host, event, reading, readingUrl, readingTitle }
      mpg_overrides/{YYYY-MM-DD} { host, prevHost, ... }   (override host wins)
      mpg_app/settings           { zoomUrl, ... }
+     mpg_app/pwp                { weeks: [ { month, week, startDate, endDate,
+                                            weekly1, weekly2, monthlyTheme, ... } ] }
      mpg_sent/{YYYY-MM-DD}       our own dedup markers (Functions-only)
    ========================================================================== */
 
@@ -100,7 +102,32 @@ async function effectiveDay(iso) {
   const ov = o.exists ? (o.data() || {}) : null;
   const host = (ov && ov.host) ? ov.host : (entry ? (entry.host || '') : '');
   const event = entry ? (entry.event || '') : '';
-  return { host, event };
+  // Readings live on the schedule doc only (overrides carry host changes, not readings).
+  const reading = entry ? (entry.reading || '') : '';
+  const readingUrl = entry ? (entry.readingUrl || '') : '';
+  const readingTitle = entry ? (entry.readingTitle || '') : '';
+  return { host, event, reading, readingUrl, readingTitle };
+}
+
+/* ---- PWP goals (mpg_app/pwp, written by morning-prayer-app from the PWP sheet) ---- */
+
+// The list of PWP weeks, or [] if the doc is missing/empty.
+async function pwpWeeks() {
+  const s = await db.collection('mpg_app').doc('pwp').get();
+  return (s.exists && s.data().weeks) || [];
+}
+
+// The PWP week whose date range contains the given day (mirrors app.js currentPwpWeek).
+function pwpWeekFor(iso, weeks) {
+  return weeks.find(w => w.startDate <= iso && iso <= w.endDate) || null;
+}
+
+// A week's monthly theme; falls back to any week in the same month that carries one.
+function monthlyThemeOf(week, weeks) {
+  if (!week) return '';
+  if (week.monthlyTheme) return week.monthlyTheme;
+  const w = weeks.find(x => x.month === week.month && x.monthlyTheme);
+  return w ? w.monthlyTheme : '';
 }
 
 // Effective host for many days in one batched read; returns only days that have
@@ -143,6 +170,26 @@ function buildFeature(iso, host, zoom) {
     hostLine + '\n\n' + zoomBlock(zoom);
 }
 
+// The featured day's Bible reading + link (blank if the day has no reading).
+function readingBlock(day) {
+  if (!day.reading) return '';
+  let b = '\n\n📖 Reading: ' + day.reading;
+  if (day.readingUrl) b += '\n' + day.readingUrl;
+  return b;
+}
+
+// The two weekly PWP goals (blank if none). label = "This week" / "Next week".
+function pwpGoalsBlock(week, label) {
+  if (!week || (!week.weekly1 && !week.weekly2)) return '';
+  const items = [week.weekly1, week.weekly2].filter(Boolean).map(g => '• ' + g).join('\n');
+  return '\n\n🎯 ' + label + '’s PWP goals:\n' + items;
+}
+
+// The month's PWP theme reminder (blank if none) — used once a week on the Sunday post.
+function monthThemeBlock(theme) {
+  return theme ? '\n\n🌟 This month’s PWP theme: ' + theme : '';
+}
+
 // One line in a week list.
 function lineForDay(iso, host) {
   const d = shortDate(iso);
@@ -155,6 +202,7 @@ function lineForDay(iso, host) {
 async function composePost(tomorrowIso) {
   const setSnap = await db.collection('mpg_app').doc('settings').get();
   const zoom = (setSnap.exists && setSnap.data().zoomUrl) || DEFAULT_ZOOM_URL;
+  const weeks = await pwpWeeks();
   const dow = dowOf(tomorrowIso);
 
   // Saturday-evening run (tomorrow = Sunday): never post.
@@ -170,13 +218,23 @@ async function composePost(tomorrowIso) {
       'Join Zoom Meeting\n' + zoom + '\n\n' +
       'Meeting ID: ' + MEETING_ID + '\n' + 'Passcode: ' + PASSCODE;
     const list = '📅 Hosts next week:\n' + days.map(d => lineForDay(d.iso, d.host)).join('\n');
-    return { date: tomorrowIso, willPost: true, text: header + '\n\n' + list + TAGLINE };
+    // Next week's PWP goals (the week that contains next Monday).
+    const pwp = pwpGoalsBlock(pwpWeekFor(nextMon, weeks), 'Next week');
+    return { date: tomorrowIso, willPost: true, text: header + '\n\n' + list + pwp + TAGLINE };
   }
 
   // Mon–Fri run: featured tomorrow + the rest of this week (through Friday).
   const feat = await effectiveDay(tomorrowIso);
   if (!feat.host) return { date: tomorrowIso, willPost: false, text: '' };
   let text = buildFeature(tomorrowIso, feat.host, zoom);
+
+  // Featured day's reading, then this week's PWP goals. The monthly theme rides
+  // along once a week on the Sunday-evening post (the run that features Monday).
+  text += readingBlock(feat);
+  text += pwpGoalsBlock(pwpWeekFor(tomorrowIso, weeks), 'This week');
+  if (dow === 1) {
+    text += monthThemeBlock(monthlyThemeOf(pwpWeekFor(tomorrowIso, weeks), weeks));
+  }
 
   const restCount = 5 - dow; // weekdays after tomorrow, through Friday
   const restDates = [];
