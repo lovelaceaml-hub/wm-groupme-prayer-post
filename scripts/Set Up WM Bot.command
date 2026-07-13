@@ -3,7 +3,19 @@
 # It asks for your GroupMe access token (typed hidden), then does everything.
 
 cd "$(dirname "$0")/.." || exit 1
+
+# Make sure node/npx (installed via nvm) and the CLI tools are on PATH, and give
+# npx a writable cache (this Mac's ~/.npm is root-owned, so plain npx fails).
 export PATH="$HOME/.local/bin:$PATH"
+export npm_config_cache=/tmp/npm-cache
+if ! command -v node >/dev/null 2>&1; then
+  NVM_NODE_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1)"
+  [ -n "$NVM_NODE_BIN" ] && export PATH="$NVM_NODE_BIN:$PATH"
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "Could not find Node.js. Open Terminal, run 'nvm use node', then try again."
+  exit 1
+fi
 
 echo "============================================================"
 echo "  WM GroupMe bot — picture + @mentions setup"

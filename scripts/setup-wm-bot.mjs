@@ -17,6 +17,7 @@ import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import readline from 'node:readline';
 
 const PROJECT = 'lv-wm-prayer';
@@ -24,6 +25,10 @@ const TEST_GROUP = '111990163';          // "WM Poll Test" — safe throwaway ta
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const LOGO = join(REPO, 'assets', 'wm-logo.png');
 const API = 'https://api.groupme.com/v3';
+// On this Mac the Firebase CLI runs through npx (there's no `firebase` binary), and
+// npx needs a writable cache. The .command wrapper puts node/npx on PATH.
+const FB = 'npx -y firebase-tools@latest';
+const FB_ENV = { ...process.env, npm_config_cache: process.env.npm_config_cache || '/tmp/npm-cache' };
 
 const token = (process.env.GROUPME_TOKEN || '').trim();
 
@@ -77,15 +82,15 @@ const cpLen = (s) => [...s].length;
 
 // ---- firebase secret helpers ---------------------------------------------
 function secretGet(name) {
-  return execSync(`firebase functions:secrets:access ${name} --project ${PROJECT}`,
-    { encoding: 'utf8' }).trim();
+  return execSync(`${FB} functions:secrets:access ${name} --project ${PROJECT}`,
+    { encoding: 'utf8', env: FB_ENV }).trim();
 }
 function secretSet(name, value) {
-  const tmp = join(REPO, `.secret.${name}.tmp`);
+  const tmp = join(tmpdir(), `.wm-secret-${name}-${process.pid}.tmp`);
   writeFileSync(tmp, value, { mode: 0o600 });
   try {
-    execSync(`firebase functions:secrets:set ${name} --data-file "${tmp}" --project ${PROJECT}`,
-      { stdio: 'inherit' });
+    execSync(`${FB} functions:secrets:set ${name} --data-file "${tmp}" --project ${PROJECT}`,
+      { stdio: 'inherit', env: FB_ENV });
   } finally { try { unlinkSync(tmp); } catch (_) {} }
 }
 
@@ -151,7 +156,8 @@ function secretSet(name, value) {
 
   step('Deploying the bot with the new features (this can take a couple of minutes)…');
   try {
-    execSync(`firebase deploy --only functions --project ${PROJECT}`, { stdio: 'inherit', cwd: REPO });
+    execSync(`${FB} deploy --only functions --project ${PROJECT}`,
+      { stdio: 'inherit', cwd: REPO, env: FB_ENV });
   } catch (_) {
     console.error('\n⚠️  Deploy failed — rolling back so nothing breaks…');
     secretSet('GROUPME_BOT_ID', oldBotId); // point back at the still-alive old bot
