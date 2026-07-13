@@ -24,7 +24,7 @@ Every evening at **7:00 PM (Las Vegas time)** it looks up **tomorrow** in your
   > 📖 Reading: (tomorrow's daily reading)
   > (link to the reading)
   >
-  > 🎯 This week's PWP goals:
+  > This week's PWP goals:
   > • (Weekly PWP #1)
   > • (Weekly PWP #2)
   >
@@ -42,15 +42,17 @@ week lists below stay as just dates + hosts).
 **The weekly PWP goals** come from your *PWP Card 2026* sheet (Weekly PWP #1 / #2) and appear on
 every daily post, matched to the current week's dates.
 
-On **Sunday** nights, the kickoff post also adds a one-line **"🌟 This month's PWP theme:"**
-reminder (from the *Monthly PWP #1* column) — just once a week.
+The weekly goals and the monthly theme share **one plain (no-emoji) PWP section.** On **Sunday**
+nights only, the kickoff post adds a **"This month's theme:"** line to that same section (from the
+*Monthly PWP #1* column) — just once a week.
 
 On **Sunday–Thursday** nights, the post also adds a **"Rest of this week"** list of the remaining
 weekday hosts (e.g. `Wed, Jul 22 — B. Paul Jasinto`; holidays show "No meeting (holiday)",
 volunteer days show "Volunteer needed").
 
 On **Friday** nights it posts **"Next week's hosts"** — the whole Mon–Fri lineup for the coming
-week, with the Zoom block once — followed by **next week's** PWP goals. **Saturday** posts nothing.
+week (no Zoom block; the daily posts carry that) — followed by **next week's** PWP goals.
+**Saturday** posts nothing.
 
 > **Important:** the reading, the PWP goals, and the theme only appear if that data is filled in on
 > the connected **Google Sheets** (*2026 Schedule – Prayer Gathering* and *PWP Card 2026*). Editing

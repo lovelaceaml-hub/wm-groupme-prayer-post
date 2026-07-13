@@ -36,12 +36,12 @@ into Firestore. This project only reads them, so they stay in step automatically
   `mpg_sent/{date}` so a retry/redeploy can't double-post; prunes those markers after 30 days.
 - **`composePost(tomorrowIso)`** — branches on `dowOf(tomorrow)`:
   - Mon–Fri → the featured `buildFeature()` block (gathering / holiday / volunteer, override host
-    wins), then `readingBlock()` (tomorrow's `reading` + `readingUrl`) and `pwpGoalsBlock()` for
-    the current week, plus a `📅 Rest of this week:` list of the remaining weekday hosts. On the
-    **Sunday** run (tomorrow = Monday, `dow === 1`) it also appends `monthThemeBlock()` — the
-    once-a-week monthly-theme reminder.
-  - Saturday (i.e. the **Friday** run) → a `📅 Hosts next week:` preview of next Mon–Fri, followed
-    by `pwpGoalsBlock()` for **next** week.
+    wins), then `readingBlock()` (tomorrow's `reading` + `readingUrl`) and `pwpBlock()` for the
+    current week, plus a `📅 Rest of this week:` list of the remaining weekday hosts. `pwpBlock()`
+    is one plain (no-emoji) section — the two weekly goals, and on the **Sunday** run (tomorrow =
+    Monday, `dow === 1`, so `includeTheme` is true) the month's theme line folded into it.
+  - Saturday (i.e. the **Friday** run) → a `📅 Hosts next week:` preview of next Mon–Fri (header
+    only, **no Zoom block**), followed by `pwpBlock()` for **next** week.
   - Sunday (the **Saturday** run) → nothing.
   - The week lists use `getDays()` — one batched `db.getAll` over the schedule + override docs,
     dropping days with no host; `lineForDay()` formats each row.
