@@ -61,6 +61,17 @@ week (no Zoom block; the daily posts carry that) — followed by **next week's**
 
 The post appears from your GroupMe **bot** (name and picture you chose).
 
+**Host @mentions:** the featured host's name is posted as a real GroupMe **@mention** — it shows
+highlighted/tappable and **pings that person** that it's their day. The bot matches the schedule
+name (e.g. "E. Simon Kwak") to that person's GroupMe account by name, ignoring the title initial.
+If it can't confidently match someone (they're not in the group, or their GroupMe nickname is too
+different), their name is simply left as plain text — **no one wrong ever gets pinged.** The
+**Friday** look-ahead @mentions each of next week's hosts once. To make this work the bot needs
+your GroupMe access token saved once — that's what the **Set Up WM Bot** script does.
+
+**Picture & @mentions setup:** double-click `scripts/Set Up WM Bot.command` (see the Setup Guide).
+It handles the WM picture and turns on @mentions in one go, testing in your test group first.
+
 ---
 
 ## How the host is chosen each day
@@ -89,8 +100,8 @@ Changes you make in the sheet show up automatically (within a few minutes the ap
 - **Which GroupMe group it posts to:** that is set by **which group the bot belongs to.** To move
   it to a different group, make a bot in that group and update the `GROUPME_BOT_ID` secret (see the
   Setup Guide, "Go live").
-- **The bot's name or picture:** change them at https://dev.groupme.com/bots (picture must be
-  uploaded to GroupMe's own image service — see the Setup Guide).
+- **The bot's picture:** re-run `scripts/Set Up WM Bot.command` (GroupMe can't edit a bot's
+  picture in place — the script swaps in a new bot with the picture for you). See the Setup Guide.
 
 ---
 

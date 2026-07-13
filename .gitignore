@@ -12,3 +12,6 @@ serviceAccount*.json
 
 # logs
 *.log
+
+# transient token file written by the setup script
+.secret.*.tmp

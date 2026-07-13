@@ -40,6 +40,10 @@ const TZ = 'America/Los_Angeles';
 // The GroupMe Bot ID is a secret set with:
 //   firebase functions:secrets:set GROUPME_BOT_ID
 const GROUPME_BOT_ID = defineSecret('GROUPME_BOT_ID');
+// The GroupMe access token — needed only to turn host names into real @mentions
+// (reads the group's member list to match a name to an account). Set by the
+// setup script. If it's ever unavailable, posts simply go out without mentions.
+const GROUPME_ACCESS_TOKEN = defineSecret('GROUPME_ACCESS_TOKEN');
 
 /* ---- constants mirrored from morning-prayer-app/app.js ---- */
 const OPEN_HOST = 'VOLUNTEER';
@@ -222,13 +226,31 @@ async function composePost(tomorrowIso) {
     const list = '📅 Hosts next week:\n' + days.map(d => lineForDay(d.iso, d.host)).join('\n');
     // Next week's PWP goals (the week that contains next Monday).
     const pwp = pwpBlock(pwpWeekFor(nextMon, weeks), 'Next week', false, weeks);
-    return { date: tomorrowIso, willPost: true, text: header + '\n\n' + list + pwp + TAGLINE };
+    const text = header + '\n\n' + list + pwp + TAGLINE;
+    // The Friday lookahead mentions each next-week host once (a scan with a moving
+    // cursor so two identical names would still map to their own lines).
+    const mentions = [];
+    let cursor = 0;
+    for (const d of days) {
+      if (!isRealHost(d.host)) continue;
+      const at = text.indexOf('— ' + d.host, cursor);
+      if (at >= 0) { mentions.push({ name: d.host, at: at + '— '.length }); cursor = at + d.host.length; }
+    }
+    return { date: tomorrowIso, willPost: true, text, mentions };
   }
 
   // Mon–Fri run: featured tomorrow + the rest of this week (through Friday).
   const feat = await effectiveDay(tomorrowIso);
   if (!feat.host) return { date: tomorrowIso, willPost: false, text: '' };
   let text = buildFeature(tomorrowIso, feat.host, zoom);
+
+  // Mention only the featured host (the "Host: <name>" line). The rest-of-week
+  // list names are left un-mentioned so people aren't pinged again every day.
+  const mentions = [];
+  if (isRealHost(feat.host)) {
+    const at = text.indexOf('Host: ' + feat.host);
+    if (at >= 0) mentions.push({ name: feat.host, at: at + 'Host: '.length });
+  }
 
   // Featured day's reading, then this week's PWP (weekly goals + — only on the
   // Sunday-evening run, which features Monday, dow === 1 — the monthly theme).
@@ -242,15 +264,76 @@ async function composePost(tomorrowIso) {
   if (restDays.length) {
     text += '\n\n📅 Rest of this week:\n' + restDays.map(d => lineForDay(d.iso, d.host)).join('\n');
   }
-  return { date: tomorrowIso, willPost: true, text: text + TAGLINE };
+  return { date: tomorrowIso, willPost: true, text: text + TAGLINE, mentions };
+}
+
+/* ---- @mentions: match a scheduled host name to a real GroupMe account ---- */
+
+// A host we can actually mention (a person, not a holiday/volunteer sentinel).
+function isRealHost(h) { return !!h && h !== APP_HOST && h !== OPEN_HOST; }
+
+// Lowercase, drop titles/punctuation/emoji, collapse spaces → comparable tokens.
+function normName(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// A schedule name like "E. Simon Kwak" → "simon kwak" (drop the leading title initial).
+function hostKey(h) { return normName(h).replace(/^[a-z]\s/, ''); }
+
+// GroupMe counts mention offsets in Unicode code points (an emoji is 1), so measure
+// with the spread operator rather than String.length (which counts UTF-16 units).
+function codePointLen(str) { return [...str].length; }
+
+// Read the members of the group this bot posts to: bots-list → our group_id → members.
+async function fetchGroupMembers(botId, token) {
+  const enc = encodeURIComponent(token);
+  const botsRes = await fetch('https://api.groupme.com/v3/bots?token=' + enc);
+  const bots = ((await botsRes.json()).response) || [];
+  const me = bots.find(b => b.bot_id === botId);
+  if (!me || !me.group_id) return [];
+  const gRes = await fetch('https://api.groupme.com/v3/groups/' + me.group_id + '?token=' + enc);
+  const g = ((await gRes.json()).response) || {};
+  return (g.members || []).map(m => ({ user_id: m.user_id, norm: normName(m.nickname || m.name || '') }));
+}
+
+// Find the user_id for a host name: exact normalized match, else all host tokens present.
+function matchMember(host, members) {
+  const key = hostKey(host);
+  const tokens = key.split(' ').filter(Boolean);
+  if (tokens.length < 2) return null; // need at least first + last to be confident
+  const exact = members.find(m => m.norm === key);
+  if (exact) return exact.user_id;
+  const contains = members.find(m => {
+    const mt = new Set(m.norm.split(' '));
+    return tokens.every(t => mt.has(t));
+  });
+  return contains ? contains.user_id : null;
+}
+
+// Build a GroupMe "mentions" attachment from composePost's spans, or null if none
+// resolve. loci are [codePointStart, codePointLength]. Any unmatched host is skipped
+// (its name still appears as plain text), so a bad match never pings the wrong person.
+async function buildMentions(text, spans, botId, token) {
+  if (!token || !spans || !spans.length) return { attachment: null, matched: 0, total: 0 };
+  const members = await fetchGroupMembers(botId, token);
+  const user_ids = [], loci = [];
+  for (const s of spans) {
+    const uid = matchMember(s.name, members);
+    if (!uid) continue;
+    user_ids.push(uid);
+    loci.push([codePointLen(text.slice(0, s.at)), codePointLen(s.name)]);
+  }
+  const attachment = user_ids.length ? { type: 'mentions', user_ids, loci } : null;
+  return { attachment, matched: user_ids.length, total: spans.length };
 }
 
 /* ---- GroupMe Bot API ---- */
-async function postToGroupMe(botId, text) {
+async function postToGroupMe(botId, text, attachments) {
+  const body = { bot_id: botId, text: text };
+  if (attachments && attachments.length) body.attachments = attachments;
   const resp = await fetch('https://api.groupme.com/v3/bots/post', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bot_id: botId, text: text })
+    body: JSON.stringify(body)
   });
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '');
@@ -260,7 +343,8 @@ async function postToGroupMe(botId, text) {
 
 /* ---- 1. the daily 7:00 PM Pacific post ---- */
 exports.wmGroupmePost = onSchedule(
-  { schedule: '0 19 * * *', timeZone: TZ, region: REGION, secrets: [GROUPME_BOT_ID] },
+  { schedule: '0 19 * * *', timeZone: TZ, region: REGION,
+    secrets: [GROUPME_BOT_ID, GROUPME_ACCESS_TOKEN] },
   async () => {
     const iso = addDaysISO(laToday(new Date()), 1); // tomorrow
     const info = await composePost(iso);
@@ -273,7 +357,19 @@ exports.wmGroupmePost = onSchedule(
       logger.info('wmGroupmePost: already posted for this date — skipping', { date: iso });
       return;
     }
-    await postToGroupMe(GROUPME_BOT_ID.value(), info.text);
+    const botId = GROUPME_BOT_ID.value();
+    // Turn host names into real @mentions when possible; never let it block the post.
+    let attachments;
+    try {
+      let token = '';
+      try { token = GROUPME_ACCESS_TOKEN.value(); } catch (_) { token = ''; }
+      const m = await buildMentions(info.text, info.mentions, botId, token);
+      if (m.attachment) attachments = [m.attachment];
+      logger.info('wmGroupmePost: mentions', { matched: m.matched, total: m.total });
+    } catch (e) {
+      logger.warn('wmGroupmePost: mention step failed — posting without mentions', { err: String(e) });
+    }
+    await postToGroupMe(botId, info.text, attachments);
     await marker.set({ t: Date.now(), text: info.text });
     logger.info('wmGroupmePost: posted', { date: iso });
 

@@ -15,7 +15,15 @@ account that is a member of the target group.
    and **Submit**.
 3. Copy the **Bot ID** it shows.
 
-### Give the bot a picture (optional)
+### Give the bot a picture + turn on @mentions (the easy way)
+**Just double-click `scripts/Set Up WM Bot.command`.** It asks for your GroupMe access token
+(from https://dev.groupme.com/ → "Access Token"), then does everything below automatically:
+uploads the WM logo, tests it in your test group and waits for you to confirm, then creates the
+new bot with the picture, saves the token so host names become real @mentions, deploys, and
+removes the old bot. If the deploy fails it rolls back so nothing breaks. The manual steps below
+are only for reference.
+
+### Give the bot a picture (manual reference)
 GroupMe only accepts a picture that lives on **its own image service** — an outside URL (postimg,
 Google Drive, etc.) will not stick, and an **SVG must be converted to PNG first**. To set one:
 

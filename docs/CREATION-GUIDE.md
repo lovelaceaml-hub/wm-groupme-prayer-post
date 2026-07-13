@@ -48,8 +48,17 @@ into Firestore. This project only reads them, so they stay in step automatically
   - PWP goals come from `pwpWeeks()` (reads `mpg_app/pwp.weeks`) and `pwpWeekFor(iso, weeks)`
     (the week whose `startDate..endDate` contains the day). Every new block returns `''` when its
     data is missing, so posts degrade gracefully.
-- **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, willPost, text}` (the
-  full composed post) for any `?date=`. Used to check every scenario safely; it never posts.
+  - **@mentions:** `composePost` also returns `mentions` — spans `{ name, at }` marking the host
+    names to tag (the featured host on daily posts; every next-week host on the Friday post; the
+    rest-of-week list is left un-tagged to avoid re-pinging). At post time `buildMentions()` reads
+    the group's members (`fetchGroupMembers()` = bots-list → our `group_id` → members), matches
+    each name with `matchMember()` (title-stripped, needs first + last; unmatched → skipped, stays
+    plain text), and builds a GroupMe `mentions` attachment. **loci are measured in Unicode code
+    points** (`codePointLen`, via the spread operator) because the posts contain emoji — using
+    `String.length` (UTF-16) would shift tags right by one per preceding emoji. The whole step is
+    wrapped in try/catch so a mention failure never blocks the post.
+- **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, willPost, text, mentions}`
+  (the full composed post) for any `?date=`. Used to check every scenario safely; it never posts.
 - **Constants:** Meeting ID / Passcode are `MEETING_ID` / `PASSCODE`; the closing `TAGLINE` ends
   every post; the Zoom link comes from `mpg_app/settings.zoomUrl`.
 - Date helpers (`laToday`, `addDaysISO`, `dowOf`, `fmtDate`, `shortDate`) keep everything anchored
@@ -58,9 +67,16 @@ into Firestore. This project only reads them, so they stay in step automatically
 ## Secrets & config
 
 - **`GROUPME_BOT_ID`** — a Firebase secret (`firebase functions:secrets:set GROUPME_BOT_ID`). The
-  bot's post URL is `POST https://api.groupme.com/v3/bots/post` with `{ bot_id, text }`.
+  bot's post URL is `POST https://api.groupme.com/v3/bots/post` with `{ bot_id, text, attachments }`.
+- **`GROUPME_ACCESS_TOKEN`** — a Firebase secret used only to look up group members for @mentions.
+  If it's ever missing, `GROUPME_ACCESS_TOKEN.value()` throws, which the post step swallows, so the
+  bot still posts (just without mentions). Set by `scripts/Set Up WM Bot.command`.
 - The GroupMe **group** is determined by which group the bot was created in — not by any value in
   this repo.
+- **`scripts/Set Up WM Bot.command` + `scripts/setup-wm-bot.mjs`** — the one-time picture/@mention
+  setup. Because GroupMe has no "edit bot" endpoint, the picture is attached by creating a new bot
+  (new Bot ID) and destroying the old one; the script tests in the test group first, saves the two
+  secrets, deploys, and rolls the Bot ID back if the deploy fails.
 
 ## Deploy ownership (important)
 
