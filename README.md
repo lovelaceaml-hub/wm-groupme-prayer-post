@@ -4,6 +4,17 @@ Automatically posts to the Work Mission **GroupMe** every evening at **7:00 PM P
 **next day's** prayer gathering — the host, the 7:00 AM time, and the full Zoom join details — or a
 holiday notice, or nothing, based on the schedule.
 
+## Quick links
+
+- **Website:** none — this posts to GroupMe automatically every night at 7 PM; there's nothing to open.
+- **Status:** Live
+- **Docs:**
+  - [User Manual](docs/USER-MANUAL.md) — use and adjust the automatic GroupMe post
+  - [Setup Guide](docs/SETUP-GUIDE.md) — deploy this from scratch
+  - [Creation Guide](docs/CREATION-GUIDE.md) — how the WM GroupMe post works
+  - [All documents →](docs/)
+- **For testing:** https://us-central1-lv-wm-prayer.cloudfunctions.net/wmGroupmePostPreview — shows what tonight's post would say, without sending it.
+
 It runs entirely in the cloud as a **Firebase Cloud Function** (no computer needs to stay on) and
 reuses the schedule that the [morning-prayer-app](https://github.com/lovelaceaml-hub/morning-prayer-app)
 already keeps in Firestore, so there is no separate spreadsheet to maintain.
