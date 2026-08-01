@@ -15,6 +15,12 @@ the Signal side, which has no API and needs a server).
 
 ```
 Firebase (project lv-wm-prayer)
+  Cloud Scheduler ──(every 30 min, 7 AM-10:30 PM PT)──▶ wmScheduleSync
+                                             ├─ fetch the published-CSV Sheet links from
+                                             │    mpg_app/settings (scheduleCsvUrl, pwpCsvUrl)
+                                             └─ diff/write mpg_schedule + mpg_overrides (a small
+                                                  rolling window) and mpg_app/pwp (in full)
+
   Cloud Scheduler ──(daily 7:00 PM PT)──▶ wmGroupmePost
                                              ├─ read tomorrow from Firestore:
                                              │    mpg_schedule/{date} + mpg_overrides/{date}
@@ -25,9 +31,12 @@ Firebase (project lv-wm-prayer)
                                           (dedup marker written to mpg_sent/{date})
 ```
 
-Data comes from the **morning-prayer-app**, which syncs the *2026 Schedule – Prayer Gathering*
-Google Sheet (into `mpg_schedule`) and the *PWP Card 2026* Google Sheet (into `mpg_app/pwp`)
-into Firestore. This project only reads them, so they stay in step automatically.
+Data comes from the **morning-prayer-app**'s Google Sheets (*2026 Schedule – Prayer Gathering* →
+`mpg_schedule`, *PWP Card 2026* → `mpg_app/pwp`). The prayer app has its own client-side sync too
+(runs when a member's browser has the app open), but that alone left Firestore stale for days at a
+time whenever nobody happened to open the app — this project's `wmScheduleSync` (added 2026-08-01)
+closes that gap by syncing on its own timer, so this repo now **both reads and writes** those
+collections, not read-only as originally documented.
 
 ## The code — `functions/index.js`
 
@@ -59,6 +68,28 @@ into Firestore. This project only reads them, so they stay in step automatically
     wrapped in try/catch so a mention failure never blocks the post.
 - **`wmGroupmePostPreview`** — a read-only HTTP endpoint returning `{date, willPost, text, mentions}`
   (the full composed post) for any `?date=`. Used to check every scenario safely; it never posts.
+- **`wmScheduleSync`** — `onSchedule('*/30 7-22 * * *', { timeZone: 'America/Los_Angeles' })`. Ports
+  `morning-prayer-app/app.js`'s client-side `syncSchedule`/`syncPwp` to run server-side via
+  `firebase-admin` instead of waiting for a browser to open the member app. Reads the CSV links from
+  `mpg_app/settings`, parses the full sheet (so the original ≥30-row "half-published tab" safety
+  guard still sees full coverage), then diffs/batch-writes only a **rolling window**
+  (`today-3 .. today+10`, `SYNC_WINDOW_BEFORE_DAYS`/`SYNC_WINDOW_AFTER_DAYS`) against
+  `mpg_schedule`/`mpg_overrides` — `composePost()` above never looks further ahead than that, so
+  there's no reason to touch the rest of the year on every run. `mpg_app/pwp` is synced in full (it's
+  only ~52 small week objects). Logs a JSON summary (`{window, schedule:{changed,deleted,
+  overridesCleared,totalParsed,checked}, pwp, errors}`) each run — check `firebase functions:log
+  --only wmScheduleSync` if the schedule ever looks stale again.
+  - **Gotcha for future edits:** this section ports `hostKey()`/`sameHost()`/`HOST_ALIASES` from
+    app.js under the renamed `syncHostKey()`/`syncSameHost()`/`SYNC_HOST_ALIASES` — **do not**
+    rename them back to match app.js. This file already has its own, differently-behaved
+    `hostKey()`/`normName()` (used by `buildMentions()` for @mention matching); a same-named
+    duplicate function declaration would silently shadow it (legal JS, no error) and quietly break
+    @mentions with nothing in the logs to explain why.
+  - The prayer app's own client-side sync still runs too (whenever someone opens it) — both write
+    idempotent diffs against the same Sheet, so there's no conflict, just occasional redundant
+    writes. `wmScheduleSync` doesn't scan `mpg_overrides` outside its window, so an override dated
+    outside the rolling window won't self-clear until either its date rolls into the window or
+    someone opens the member app — a deliberate scope limit, not a bug.
 - **Constants:** Meeting ID / Passcode are `MEETING_ID` / `PASSCODE`; the closing `TAGLINE` ends
   every post; the Zoom link comes from `mpg_app/settings.zoomUrl`.
 - Date helpers (`laToday`, `addDaysISO`, `dowOf`, `fmtDate`, `shortDate`) keep everything anchored

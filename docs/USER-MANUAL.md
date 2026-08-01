@@ -85,7 +85,10 @@ So the only thing you maintain is the sheet — exactly as you already do:
 - Put `VOLUNTEER` → the "host still needed" version is posted.
 - Leave a day out → nothing is posted.
 
-Changes you make in the sheet show up automatically (within a few minutes the app re-syncs).
+**Changes you make in the sheet show up automatically, within 30 minutes at most — nothing else to
+do.** (Before 2026-08-01, this only updated when someone happened to open the member app; now a
+timer checks the sheet on its own every 30 minutes, all day, so it can't go stale even if nobody
+opens the app.)
 
 ---
 

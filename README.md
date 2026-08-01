@@ -24,7 +24,9 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
 - **When:** every day at 7:00 PM America/Los_Angeles.
 
 ## Layout
-- `functions/index.js` — the scheduled function `wmGroupmePost` and a read-only preview endpoint.
+- `functions/index.js` — the scheduled function `wmGroupmePost`, a read-only preview endpoint, and
+  `wmScheduleSync` (every 30 min — keeps the schedule/PWP data synced from the Google Sheets on its
+  own, no browser needed).
 - `functions/package.json` — its dependencies.
 - `firebase.json` / `.firebaserc` — deploy config (targets `lv-wm-prayer`).
 - `docs/` — plain-language **User Manual**, **Setup Guide**, and **Creation Guide**.

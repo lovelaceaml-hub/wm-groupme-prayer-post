@@ -72,9 +72,12 @@ cd wm-groupme-prayer-post
 firebase deploy --only functions
 ```
 
-This creates/updates two functions in `lv-wm-prayer`:
+This creates/updates three functions in `lv-wm-prayer`:
 - **`wmGroupmePost`** — the scheduled 7:00 PM Pacific post.
 - **`wmGroupmePostPreview`** — a read-only endpoint to preview any date's text.
+- **`wmScheduleSync`** — runs every 30 minutes (7 AM–10:30 PM Pacific) and keeps `mpg_schedule`/
+  `mpg_overrides`/`mpg_app/pwp` in step with the Google Sheets automatically, so nobody has to open
+  the member app for a schedule edit to reach the bot. See `CREATION-GUIDE.md` for how it works.
 
 If it warns about a cleanup policy, run once:
 `firebase functions:artifacts:setpolicy --location us-central1 --force`.
@@ -87,6 +90,10 @@ If it warns about a cleanup policy, run once:
   `https://us-central1-lv-wm-prayer.cloudfunctions.net/wmGroupmePostPreview?date=2026-07-10`
   and try a gathering date, a holiday (`2026-01-01`), and a weekend.
 - **Real delivery:** `curl -X POST https://api.groupme.com/v3/bots/post -H 'Content-Type: application/json' -d '{"bot_id":"<BOT_ID>","text":"test"}'` and confirm it lands in the group.
+- **Sync (never posts, only writes Firestore):** trigger it once via `gcloud scheduler jobs run
+  firebase-schedule-wmScheduleSync-us-central1 --project lv-wm-prayer --location us-central1`, then
+  `firebase functions:log --only wmScheduleSync --project lv-wm-prayer` — look for
+  `"errors":[]` and a non-zero `schedule.checked`.
 
 ---
 
@@ -107,5 +114,6 @@ If it warns about a cleanup policy, run once:
   repo deploys only hosting + Firestore rules there (`firebase deploy --only hosting,firestore`).
   Do **not** run a full `firebase deploy` from `morning-prayer-app` — with no functions defined it
   could offer to delete these functions.
-- The schedule/holiday/host data all come from the prayer app's Firestore (`mpg_schedule`,
-  `mpg_overrides`, `mpg_app/settings`). This project only reads them.
+- The schedule/holiday/host data lives in the prayer app's Firestore (`mpg_schedule`,
+  `mpg_overrides`, `mpg_app/settings`). This project reads them at post time **and** keeps them
+  synced from the Google Sheets via `wmScheduleSync` (every 30 min) — see `CREATION-GUIDE.md`.

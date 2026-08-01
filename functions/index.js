@@ -393,3 +393,280 @@ exports.wmGroupmePostPreview = onRequest({ region: REGION }, async (req, res) =>
   res.set('Cache-Control', 'no-store');
   res.json(info);
 });
+
+/* ============================================================================
+   Sheet → Firestore sync (server-side)
+   ----------------------------------------------------------------------------
+   Ported from morning-prayer-app/app.js's client-side syncSchedule/syncPwp.
+   The client-side sync only runs when a browser has the member app open
+   (throttled 5 min/device) — if nobody opens it, Firestore (and this file's
+   own reads above) stays stale indefinitely. This runs on a timer instead,
+   so the schedule stays current with zero action from anyone.
+
+   Windowed on purpose: this function's only job is keeping the GroupMe posts
+   correct, and composePost() above never looks more than ~7 days ahead — so
+   only mpg_schedule/mpg_overrides docs in a small rolling window are
+   read/written (not the whole year the client syncs), keeping every run
+   cheap. mpg_app/pwp is synced in full (it's only ~52 small week objects).
+
+   NOTE: syncHostKey/syncSameHost/SYNC_HOST_ALIASES are deliberately NOT
+   named hostKey/sameHost/HOST_ALIASES — this file already has a differently
+   -behaved hostKey()/normName() above (used for @mention matching, line
+   ~276). A same-named function here would silently shadow that one
+   (duplicate top-level function declarations are legal JS — the later one
+   wins) and quietly break @mentions with no error anywhere. Keep names
+   distinct from the @mention helpers above.
+   ========================================================================== */
+
+/* ---- ported verbatim from morning-prayer-app/app.js ---- */
+
+function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function normSpace(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+
+// Honorific-stripping + known sheet-side spelling fixes, so a schedule host
+// can be matched against an override host (mirrors app.js's HOST_ALIASES /
+// hostKey / sameHost — kept in sync manually; see app.js if roster names change).
+const SYNC_HOST_ALIASES = {
+  'fikir slieshi': 'fikir sileshi',
+  'artus woodberry': 'artus woodberry jr.',
+  'cecilia': 'cecilia contreras',
+  'jason solis-quisehuatl': 'jason solis'
+};
+function syncHostKey(name) {
+  let n = normSpace(name).toLowerCase();
+  const m = n.match(/^[a-z]\.\s+(.*)$/);
+  if (m) n = m[1];
+  return SYNC_HOST_ALIASES[n] || n;
+}
+function syncSameHost(a, b) { return syncHostKey(a) !== '' && syncHostKey(a) === syncHostKey(b); }
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  const s = String(text == null ? '' : text);
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (s[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        field += c;
+      }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ',') {
+      row.push(field); field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      rows.push(row); row = [];
+    } else {
+      field += c;
+    }
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+// Accepts "2026-01-05", "1/5/2026", and "Mon, Jan 05, 2026".
+function parseSheetDate(v) {
+  const s = normSpace(v);
+  if (!s) return '';
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return m[3] + '-' + pad(+m[1]) + '-' + pad(+m[2]);
+  m = s.match(/^(?:[A-Za-z]{3},\s*)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (m && MONTHS[m[1].toLowerCase()] != null) {
+    return m[3] + '-' + pad(MONTHS[m[1].toLowerCase()] + 1) + '-' + pad(+m[2]);
+  }
+  return '';
+}
+
+async function fetchCsv(url) {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const text = await res.text();
+  if (/^\s*</.test(text)) throw new Error('got a web page, not CSV — is the tab published to the web as CSV?');
+  return parseCSV(text);
+}
+
+function headerIndex(row, names) {
+  const lower = row.map(c => normSpace(c).toLowerCase());
+  for (const n of names) {
+    const i = lower.indexOf(n);
+    if (i !== -1) return i;
+  }
+  return -1;
+}
+
+/* ---- rolling window: only the dates composePost() could ever use ---- */
+
+const SYNC_WINDOW_BEFORE_DAYS = 3;
+const SYNC_WINDOW_AFTER_DAYS = 10;
+
+function syncWindowDates() {
+  const from = addDaysISO(laToday(new Date()), -SYNC_WINDOW_BEFORE_DAYS);
+  const n = SYNC_WINDOW_BEFORE_DAYS + SYNC_WINDOW_AFTER_DAYS + 1;
+  const dates = [];
+  for (let k = 0; k < n; k++) dates.push(addDaysISO(from, k));
+  return dates;
+}
+
+/* ---- schedule: parse the FULL sheet (the 30-row guard needs full
+   coverage, matching app.js's original half-published-tab protection),
+   then diff/write only the windowed subset ---- */
+
+function parseScheduleRows(rows) {
+  const head = rows[0] || [];
+  const ci = {
+    date: headerIndex(head, ['date']),
+    host: headerIndex(head, ['host']),
+    event: headerIndex(head, ['event']),
+    reading: headerIndex(head, ['daily reading', 'reading']),
+    url: headerIndex(head, ['chapter link', 'link']),
+    title: headerIndex(head, ['chapter title', 'title'])
+  };
+  if (ci.date === -1 || ci.host === -1) throw new Error('missing Date/Host columns');
+  const incoming = {};
+  rows.slice(1).forEach(r => {
+    const iso = parseSheetDate(r[ci.date]);
+    if (!iso) return;
+    const host = normSpace(r[ci.host]);
+    const event = ci.event === -1 ? '' : normSpace(r[ci.event]);
+    const dow = dowOf(iso);
+    const weekday = dow >= 1 && dow <= 5;
+    if (!host && !(weekday && event)) return;
+    incoming[iso] = {
+      date: iso,
+      host,
+      event,
+      reading: ci.reading === -1 ? '' : normSpace(r[ci.reading]),
+      readingUrl: ci.url === -1 ? '' : normSpace(r[ci.url]),
+      readingTitle: ci.title === -1 ? '' : normSpace(r[ci.title])
+    };
+  });
+  return { incoming, totalParsed: Object.keys(incoming).length };
+}
+
+async function syncScheduleWindowed(url, dates) {
+  const rows = await fetchCsv(url);
+  const { incoming, totalParsed } = parseScheduleRows(rows);
+  if (totalParsed < 30) {
+    throw new Error('only ' + totalParsed + ' rows parsed — refusing to touch the schedule');
+  }
+
+  const schedRefs = dates.map(iso => db.collection('mpg_schedule').doc(iso));
+  const ovRefs = dates.map(iso => db.collection('mpg_overrides').doc(iso));
+  const snaps = await db.getAll(...schedRefs, ...ovRefs);
+
+  const batch = db.batch();
+  let changed = 0, deleted = 0, cleared = 0;
+  dates.forEach((iso, i) => {
+    const sSnap = snaps[i], oSnap = snaps[dates.length + i];
+    const nw = incoming[iso];
+    const cur = sSnap.exists ? sSnap.data() : null;
+    if (nw) {
+      if (!cur || ['host', 'event', 'reading', 'readingUrl', 'readingTitle'].some(f => (cur[f] || '') !== nw[f])) {
+        batch.set(sSnap.ref, nw); changed++;
+      }
+    } else if (cur) {
+      batch.delete(sSnap.ref); deleted++;
+    }
+    // reconcile: sheet now matches an override -> the override has been applied
+    if (oSnap.exists) {
+      const o = oSnap.data();
+      if (nw && (syncSameHost(nw.host, o.host) || nw.host === o.host)) {
+        batch.delete(oSnap.ref); cleared++;
+      }
+    }
+  });
+  await batch.commit();
+  return { checked: dates.length, changed, deleted, overridesCleared: cleared, totalParsed };
+}
+
+/* ---- PWP: no windowing needed, it's only ~52 small week objects ---- */
+
+async function syncPwpFromSheet(url) {
+  const rows = await fetchCsv(url);
+  const head = rows[0] || [];
+  const ci = {
+    month: headerIndex(head, ['month']),
+    week: headerIndex(head, ['week']),
+    date: headerIndex(head, ['date']),
+    weekly1: headerIndex(head, ['weekly pwp #1']),
+    weekly2: headerIndex(head, ['weekly pwp #2']),
+    theme: headerIndex(head, ['monthly pwp #1']),
+    quote: headerIndex(head, ['monthly pwp #2']),
+    activity: headerIndex(head, ['monthly pwp #3'])
+  };
+  if (ci.week === -1 || ci.date === -1) throw new Error('missing Week/Date columns');
+  const weeks = {};
+  rows.slice(1).forEach(r => {
+    const iso = parseSheetDate(r[ci.date]);
+    const month = parseInt(r[ci.month], 10);
+    const week = normSpace(r[ci.week]);
+    if (!iso || !week || isNaN(month)) return;
+    const key = month + '|' + week;
+    const w = weeks[key] || (weeks[key] = {
+      month, week, startDate: iso, endDate: iso,
+      weekly1: '', weekly2: '', monthlyTheme: '', monthlyQuote: '', monthlyActivity: ''
+    });
+    if (iso < w.startDate) w.startDate = iso;
+    if (iso > w.endDate) w.endDate = iso;
+    [['weekly1', ci.weekly1], ['weekly2', ci.weekly2], ['monthlyTheme', ci.theme],
+     ['monthlyQuote', ci.quote], ['monthlyActivity', ci.activity]].forEach(([f, i]) => {
+      const v = i === -1 ? '' : normSpace(r[i]);
+      if (v && !w[f]) w[f] = v;
+    });
+  });
+  const list = Object.values(weeks).sort((a, b) => a.startDate < b.startDate ? -1 : 1);
+  if (list.length < 10) throw new Error('only ' + list.length + ' PWP weeks parsed');
+
+  const current = await pwpWeeks();
+  if (JSON.stringify(list) !== JSON.stringify(current)) {
+    await db.collection('mpg_app').doc('pwp').set({ weeks: list });
+    return { status: 'updated', weeks: list.length };
+  }
+  return { status: 'unchanged', weeks: list.length };
+}
+
+/* ---- orchestrator: both jobs run independently — one failing must not
+   block the other (mirrors app.js's syncAll per-job try/catch) ---- */
+
+async function runSync() {
+  const dates = syncWindowDates();
+  const settSnap = await db.collection('mpg_app').doc('settings').get();
+  const settings = settSnap.exists ? settSnap.data() : {};
+  const result = {
+    ranAt: new Date().toISOString(),
+    window: { from: dates[0], to: dates[dates.length - 1] },
+    schedule: null, pwp: null, errors: []
+  };
+  if (settings.scheduleCsvUrl) {
+    try { result.schedule = await syncScheduleWindowed(settings.scheduleCsvUrl, dates); }
+    catch (e) { result.errors.push('schedule: ' + (e.message || e)); }
+  } else result.errors.push('schedule: no scheduleCsvUrl set');
+  if (settings.pwpCsvUrl) {
+    try { result.pwp = await syncPwpFromSheet(settings.pwpCsvUrl); }
+    catch (e) { result.errors.push('pwp: ' + (e.message || e)); }
+  } else result.errors.push('pwp: no pwpCsvUrl set');
+  return result;
+}
+
+/* ---- 3. the automatic sync — keeps Firestore fresh without anyone ever
+   needing to open the member app. Runs every 30 min, 7 AM-10:30 PM Pacific
+   (comfortably covers same-day edits before the 7 PM post). No secrets:
+   this never talks to GroupMe, only Firestore + the published Sheet CSVs. ---- */
+exports.wmScheduleSync = onSchedule(
+  { schedule: '*/30 7-22 * * *', timeZone: TZ, region: REGION },
+  async () => {
+    const result = await runSync();
+    logger.info('wmScheduleSync: done', result);
+  }
+);
