@@ -47,7 +47,7 @@ nights only, the kickoff post adds a **"This month's theme:"** line to that same
 *Monthly PWP #1* column) — just once a week.
 
 On **Sunday–Thursday** nights, the post also adds a **"Rest of this week"** list of the remaining
-weekday hosts (e.g. `Wed, Jul 22 — B. Paul Jasinto`; holidays show "No meeting (holiday)",
+weekday hosts (e.g. `Wed, Jul 22 — B. Paul Jasinto`; holidays show "No meeting (Pray Daily App)",
 volunteer days show "Volunteer needed").
 
 On **Friday** nights it posts **"Next week's hosts"** — the whole Mon–Fri lineup for the coming

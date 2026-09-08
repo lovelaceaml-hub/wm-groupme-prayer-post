@@ -42,7 +42,7 @@ the remaining weekday hosts:
 | A **Prayer Daily** (holiday) day | "There is no meeting tomorrow. Please complete the Pray Daily app…" |
 | A volunteer slot | Same as a gathering, but "Host: still needed — please volunteer!" |
 
-In the week list, each day shows `Wkdy, Mon D — Host` (holiday → "No meeting (holiday)", volunteer →
+In the week list, each day shows `Wkdy, Mon D — Host` (holiday → "No meeting (Pray Daily App)", volunteer →
 "Volunteer needed"; days with nothing scheduled are skipped).
 
 **Friday (7 PM)** — instead of a next-day feature, it posts **next week's host lineup** (Mon–Fri)

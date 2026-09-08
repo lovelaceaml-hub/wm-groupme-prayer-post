@@ -204,7 +204,7 @@ function pwpBlock(week, label, includeTheme, weeks) {
 // One line in a week list.
 function lineForDay(iso, host) {
   const d = shortDate(iso);
-  if (host === APP_HOST) return d + ' — No meeting (holiday)';
+  if (host === APP_HOST) return d + ' — No meeting (Pray Daily App)';
   if (host === OPEN_HOST) return d + ' — Volunteer needed';
   return d + ' — ' + host;
 }
