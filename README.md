@@ -29,7 +29,20 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
   own, no browser needed).
 - `functions/package.json` — its dependencies.
 - `firebase.json` / `.firebaserc` — deploy config (targets `lv-wm-prayer`).
+- `scripts/` — the one-time **Set Up WM Bot** helper (bot picture and @mentions).
+- `assets/` — the bot's logo.
 - `docs/` — plain-language **User Manual**, **Setup Guide**, and **Creation Guide**.
+
+## Tests
+
+There are no automated tests yet. A quick safety check is `node --check functions/index.js`,
+which only confirms the code parses.
+
+## Deploying
+
+It's deployed as a Firebase Cloud Function with `firebase deploy --only functions` from this repo,
+after the GroupMe bot ID is stored as a Firebase secret. The full steps are in the
+[Setup Guide](docs/SETUP-GUIDE.md).
 
 ## What it posts
 

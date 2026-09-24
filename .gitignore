@@ -15,3 +15,16 @@ serviceAccount*.json
 
 # transient token file written by the setup script
 .secret.*.tmp
+
+# more OS / editor junk
+Thumbs.db
+*.swp
+*~
+
+# env files and caches
+.env*
+!.env.example
+.cache/
+coverage/
+.firebase/
+firebase-debug*.log
