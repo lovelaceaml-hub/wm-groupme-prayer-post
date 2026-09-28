@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Deploy guard for the GroupMe prayer post (Firebase project lv-wm-prayer, shared).
+#
+# lv-wm-prayer also serves the Morning Prayer app (Hosting, Firestore rules),
+# which this repository must never touch. The release workflow may deploy only
+# the Cloud Functions named in PINNED_FUNCTIONS below, by name.
+#
+# Usage:
+#   deploy-guard.sh only
+#       Print the pinned --only value built from PINNED_FUNCTIONS.
+#   deploy-guard.sh source
+#       Fail closed unless the repository still matches what the pinned deploy
+#       expects: one default Functions codebase in functions/, index.js exports
+#       exactly PINNED_FUNCTIONS, and every setting the code reads comes from
+#       Secret Manager (nothing that would only exist on Anthony's Mac).
+#   deploy-guard.sh window
+#       Refuse to run from 18:45 to 19:15 America/Los_Angeles (the 7 PM post).
+#   deploy-guard.sh command <the full command, starting with npx>
+#       Check the exact deploy command the workflow is about to run.
+#
+# Exit 0 means allowed. Anything else prints BLOCKED and exits 1.
+set -euo pipefail
+
+PROJECT="lv-wm-prayer"
+FIREBASE_TOOLS="firebase-tools@15"
+# The one list of Functions this repository releases (Anthony, 2026-09-28:
+# all three live GroupMe Functions). Changing the scope is a one-line edit here.
+PINNED_FUNCTIONS=(wmGroupmePost wmGroupmePostPreview wmScheduleSync)
+# Secret Manager secrets the code may read (defineSecret). Anything else fails closed.
+ALLOWED_SECRETS=(GROUPME_BOT_ID GROUPME_ACCESS_TOKEN)
+ROOT="${GUARD_REPO_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"
+
+block() { echo "BLOCKED: $*" >&2; exit 1; }
+
+pinned_only() {
+  local out="" f
+  for f in "${PINNED_FUNCTIONS[@]}"; do out="${out:+$out,}functions:$f"; done
+  echo "$out"
+}
+
+check_source() {
+  local idx="$ROOT/functions/index.js"
+  [ -f "$idx" ] || block "functions/index.js is missing."
+  node -e '
+    const fs = require("fs");
+    const fail = m => { console.error("BLOCKED: " + m); process.exit(1); };
+    const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const keys = Object.keys(c);
+    if (keys.some(k => k !== "functions")) fail("firebase.json must configure Functions only (found: " + keys.join(", ") + "); Hosting and rules in lv-wm-prayer belong to morning-prayer-app.");
+    const f = c.functions;
+    if (!f || Array.isArray(f)) fail("firebase.json must have exactly one Functions codebase.");
+    if (f.source !== "functions") fail("the Functions source must be \"functions\".");
+    if (f.codebase && f.codebase !== "default") fail("the Functions codebase must be the default one, so functions:<name> cannot match a codebase.");
+    if (f.predeploy || f.postdeploy) fail("predeploy/postdeploy hooks are not expected; review them before releasing.");
+    // Google decommissions the Node.js 20 runtime on 2026-10-30; after that,
+    // existing functions can no longer be updated on it
+    // (https://docs.cloud.google.com/functions/docs/runtime-support).
+    if (f.runtime === "nodejs20") {
+      if (new Date() >= new Date("2026-10-30T00:00:00Z")) fail("firebase.json still uses the nodejs20 runtime, which Google decommissioned on 2026-10-30; updates are refused. Move to nodejs22 in a reviewed pull request first.");
+      console.log("::warning::firebase.json uses nodejs20, which Google decommissions on 2026-10-30 (https://docs.cloud.google.com/functions/docs/runtime-support). Plan the move to nodejs22.");
+    }
+    console.log("Guard: firebase.json has one default Functions codebase in functions/ and nothing else.");
+  ' "$ROOT/firebase.json"
+
+  local exported pinned
+  exported="$(grep -oE '^exports\.[A-Za-z0-9_]+' "$idx" | sed 's/^exports\.//' | sort | tr '\n' ' ')"
+  pinned="$(printf '%s\n' "${PINNED_FUNCTIONS[@]}" | sort | tr '\n' ' ')"
+  [ "$exported" = "$pinned" ] || block "functions/index.js exports [ $exported] but the pinned release list is [ $pinned]. Update PINNED_FUNCTIONS in .github/scripts/deploy-guard.sh deliberately (a missing name could delete a live function; an extra one would never be released)."
+  if grep -nE 'module\.exports|exports\[' "$idx" >/dev/null; then block "functions/index.js uses a dynamic export form the guard cannot check."; fi
+
+  # Anything that would only exist on this Mac fails closed.
+  if grep -nE 'define(String|Int|Float|Boolean|List|JsonSecret)\b' "$idx" >/dev/null; then
+    block "functions/index.js reads a parameter from a .env file (define$(grep -oE 'define(String|Int|Float|Boolean|List|JsonSecret)' "$idx" | head -n1 | sed 's/^define//')). Those .env files are not in Git, so CI cannot deploy it. Move it to Secret Manager or commit a non-secret .env, then update this guard."
+  fi
+  if grep -nE 'functions\.config\(|process\.env\.[A-Z]' "$idx" >/dev/null; then
+    block "functions/index.js reads runtime config or environment variables (functions.config() or process.env) that may only exist on the Mac. Review and update this guard before releasing."
+  fi
+  local s
+  while IFS= read -r s; do
+    [ -z "$s" ] && continue
+    printf '%s\n' "${ALLOWED_SECRETS[@]}" | grep -qx "$s" || block "functions/index.js uses secret '$s', which is not in ALLOWED_SECRETS. Confirm it exists in Secret Manager for $PROJECT, then add it here."
+  done < <(grep -oE "defineSecret\(['\"][A-Z0-9_]+['\"]\)" "$idx" | sed -E "s/defineSecret\(['\"]([A-Z0-9_]+)['\"]\)/\1/")
+  if ls "$ROOT"/functions/.env* "$ROOT"/functions/.runtimeconfig.json >/dev/null 2>&1; then
+    block "functions/ holds .env or .runtimeconfig.json files; review what they carry before releasing from CI."
+  fi
+  [ -f "$ROOT/functions/package-lock.json" ] || block "functions/package-lock.json is missing, so npm ci cannot install the exact dependencies."
+  echo "Guard: index.js exports exactly the pinned Functions ($(pinned_only)); it reads only Secret Manager secrets (${ALLOWED_SECRETS[*]}); nothing it needs lives only on the Mac."
+}
+
+check_window() {
+  local hm
+  hm="$(TZ=America/Los_Angeles date +%H%M)"
+  hm=$((10#$hm))
+  if [ "$hm" -ge 1845 ] && [ "$hm" -le 1915 ]; then
+    block "it is $(TZ=America/Los_Angeles date +%H:%M) in Las Vegas. Releases are refused from 18:45 to 19:15 Pacific so the 7 PM GroupMe post is never mid-update. Run again after 19:15."
+  fi
+  echo "Guard: $(TZ=America/Los_Angeles date +%H:%M) Pacific is outside the 18:45 to 19:15 post window."
+}
+
+check_command() {
+  local got=("$@")
+  local joined=" ${got[*]:-} "
+  [ "${#got[@]}" -gt 0 ] || block "empty command."
+  [ "${got[0]}" = "npx" ] && [ "${got[1]:-}" = "--yes" ] && [ "${got[2]:-}" = "$FIREBASE_TOOLS" ] || block "only 'npx --yes $FIREBASE_TOOLS ...' may run here; got: ${got[*]}"
+  case "$joined" in
+    *" --force "*) block "--force is never allowed (it lets firebase-tools delete live Functions without asking)." ;;
+    *" --except "*) block "--except is never allowed; the scope must be named with --only." ;;
+  esac
+  local i only_val="" only_count=0 project_val=""
+  for ((i = 0; i < ${#got[@]}; i++)); do
+    case "${got[$i]}" in
+      --only) only_count=$((only_count + 1)); only_val="${got[$((i + 1))]:-}" ;;
+      --only=*) only_count=$((only_count + 1)); only_val="${got[$i]#--only=}" ;;
+      --project|-P) project_val="${got[$((i + 1))]:-}" ;;
+      --project=*) project_val="${got[$i]#--project=}" ;;
+    esac
+  done
+  [ "${got[3]:-}" = "deploy" ] || block "only 'deploy' is allowed (got '${got[3]:-}')."
+  [ "$only_count" -gt 0 ] || block "bare 'firebase deploy' would also deploy or delete things Morning Prayer owns in lv-wm-prayer."
+  [ "$only_count" -eq 1 ] || block "more than one --only flag."
+  [ -n "$only_val" ] || block "empty --only scope."
+  case ",$only_val," in
+    *,functions,*) block "bare '--only functions' would offer to delete any lv-wm-prayer Function not in this code; name each function." ;;
+  esac
+  case "$only_val" in
+    *hosting*|*firestore*|*storage*|*database*|*rules*|*indexes*|*auth*|*remoteconfig*|*extensions*|*dataconnect*|*apphosting*) block "only the pinned Functions are deployed here; '$only_val' reaches Morning Prayer's Hosting, rules or other targets." ;;
+  esac
+  if [ -n "$project_val" ] && [ "$project_val" != "$PROJECT" ]; then
+    block "wrong project '$project_val'; this workflow only deploys to $PROJECT."
+  fi
+  local pinned; pinned="$(pinned_only)"
+  [ "$only_val" = "$pinned" ] || block "the --only scope '$only_val' is not exactly the pinned list '$pinned'."
+  local want=(npx --yes "$FIREBASE_TOOLS" deploy --only "$pinned" --project "$PROJECT" --non-interactive)
+  if [ "${#got[@]}" -ne "${#want[@]}" ]; then
+    block "command differs from the pinned release command.
+  expected: ${want[*]}
+  got:      ${got[*]}"
+  fi
+  for ((i = 0; i < ${#want[@]}; i++)); do
+    [ "${got[$i]}" = "${want[$i]}" ] || block "command differs from the pinned release command at argument $((i + 1)) ('${got[$i]}' instead of '${want[$i]}').
+  expected: ${want[*]}
+  got:      ${got[*]}"
+  done
+  echo "Guard: allowed release command: ${got[*]}"
+}
+
+case "${1:-}" in
+  only) pinned_only ;;
+  source) check_source ;;
+  window) check_window ;;
+  command) shift; check_command "$@" ;;
+  *) block "usage: deploy-guard.sh only | source | window | command <command...>" ;;
+esac

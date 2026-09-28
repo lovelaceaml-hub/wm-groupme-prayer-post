@@ -1,0 +1,98 @@
+name: Firebase release (GroupMe Functions only)
+
+# Deploys main's GroupMe prayer-post Cloud Functions to lv-wm-prayer, by name
+# only: the list is PINNED_FUNCTIONS in .github/scripts/deploy-guard.sh.
+# Run only when Anthony says to release the GroupMe post. It never touches
+# Morning Prayer's Hosting or Firestore rules in the same project, never uses
+# --force, and refuses to run from 18:45 to 19:15 Pacific (the 7 PM post).
+# There is no preview workflow for this repository.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: firebase-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Refuse anything but main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases run only from main. This run was started on $GITHUB_REF. Nothing deployed."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Refuse to run near the 7 PM post
+        run: bash .github/scripts/deploy-guard.sh window
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: What is being released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/firebase-release.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+          {
+            echo "### GroupMe prayer post release"
+            echo ""
+            echo "Releasing \`main\` at \`$GITHUB_SHA\`: $(git log -1 --format=%s "$GITHUB_SHA")"
+            echo ""
+            echo "Functions: \`$(bash .github/scripts/deploy-guard.sh only)\`"
+            echo ""
+            if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+              echo "Commits since the previous release run (\`${prev::7}\`):"
+              echo ""
+              git log --format='- `%h` %s' "$prev..$GITHUB_SHA"
+            else
+              echo "No earlier successful run of this workflow was found, so there is no commit list to compare against."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Guard, the code needs nothing that lives only on Anthony's Mac
+        run: bash .github/scripts/deploy-guard.sh source
+
+      - name: Install the Functions dependencies
+        run: npm ci --prefix functions
+
+      - name: Pre-release check (functions/index.js parses)
+        run: node --check functions/index.js
+
+      - name: Write deploy credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::The repository secret FIREBASE_SERVICE_ACCOUNT is not set, so nothing can be released."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy the pinned Functions (guarded)
+        run: |
+          bash .github/scripts/deploy-guard.sh window
+          only="$(bash .github/scripts/deploy-guard.sh only)"
+          cmd=(npx --yes firebase-tools@15 deploy --only "$only" --project lv-wm-prayer --non-interactive)
+          bash .github/scripts/deploy-guard.sh command "${cmd[@]}"
+          "${cmd[@]}"
+
+      - name: Remove deploy credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
