@@ -14,9 +14,15 @@
 #       exactly PINNED_FUNCTIONS, and every setting the code reads comes from
 #       Secret Manager (nothing that would only exist on Anthony's Mac).
 #   deploy-guard.sh window
-#       Refuse to run from 18:45 to 19:15 America/Los_Angeles (the 7 PM post).
+#       Refuse to run from 18:30 to 19:15 America/Los_Angeles (the 7 PM post;
+#       the early start leaves room for a deploy that is still running).
 #   deploy-guard.sh command <the full command, starting with npx>
 #       Check the exact deploy command the workflow is about to run.
+#   deploy-guard.sh result <deploy exit code> <deploy log>
+#       After the deploy: explain the outcome in the job summary. If
+#       firebase-tools stopped only because the Artifact Registry cleanup
+#       policy is missing, say plainly that the Functions ARE live, name the
+#       one-time fix, and still exit non-zero so the run is noticed.
 #
 # Exit 0 means allowed. Anything else prints BLOCKED and exits 1.
 set -euo pipefail
@@ -91,10 +97,92 @@ check_window() {
   local hm
   hm="$(TZ=America/Los_Angeles date +%H%M)"
   hm=$((10#$hm))
-  if [ "$hm" -ge 1845 ] && [ "$hm" -le 1915 ]; then
-    block "it is $(TZ=America/Los_Angeles date +%H:%M) in Las Vegas. Releases are refused from 18:45 to 19:15 Pacific so the 7 PM GroupMe post is never mid-update. Run again after 19:15."
+  if [ "$hm" -ge 1830 ] && [ "$hm" -le 1915 ]; then
+    block "it is $(TZ=America/Los_Angeles date +%H:%M) in Las Vegas. Releases are refused from 18:30 to 19:15 Pacific so the 7 PM GroupMe post is never mid-update. Run again after 19:15."
   fi
-  echo "Guard: $(TZ=America/Los_Angeles date +%H:%M) Pacific is outside the 18:45 to 19:15 post window."
+  echo "Guard: $(TZ=America/Los_Angeles date +%H:%M) Pacific is outside the 18:30 to 19:15 post window."
+}
+
+# After the deploy. firebase-tools 15 updates the Functions first and only then
+# sets up the Artifact Registry cleanup policy; in --non-interactive mode
+# without --force, a missing policy makes it exit non-zero AFTER the Functions
+# are already live (deploy/functions/prompts.js promptForCleanupPolicyDays).
+# This workflow never passes --force. The summary says what really happened.
+CLEANUP_MSG="Functions successfully deployed but could not set up cleanup policy"
+ERRORS_MSG="Functions deploy had errors with the following functions:"
+check_result() {
+  local rc="${1:-}" log="${2:-}" summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+  [[ "$rc" =~ ^[0-9]+$ ]] || block "result needs the deploy exit code (got '$rc')."
+  [ -n "$log" ] && [ -f "$log" ] || block "deploy log '$log' not found."
+  local plain f confirmed=() unconfirmed=()
+  # firebase-tools colours its output in CI; strip the colour codes first.
+  plain="$(perl -pe 's/\e\[[0-9;]*m//g' "$log")"
+  for f in "${PINNED_FUNCTIONS[@]}"; do
+    if grep -qE "functions\[$f\([a-z0-9-]+\)\] (Successful (create|update) operation\.|Skipped \(No changes detected\))" <<<"$plain"; then
+      confirmed+=("$f")
+    else
+      unconfirmed+=("$f")
+    fi
+  done
+  local had_errors=0; grep -qF "$ERRORS_MSG" <<<"$plain" && had_errors=1
+  local names; names="$(printf '`%s` ' "${PINNED_FUNCTIONS[@]}")"
+
+  if grep -qF "$CLEANUP_MSG" <<<"$plain"; then
+    if [ "${#unconfirmed[@]}" -eq 0 ] && [ "$had_errors" -eq 0 ]; then
+      {
+        echo "### Release result: the ${#PINNED_FUNCTIONS[@]} GroupMe Functions ARE live"
+        echo ""
+        echo "The new code of ${names}is deployed and serving. Do not rerun this release to fix the red mark."
+        echo ""
+        echo "Only the Artifact Registry cleanup policy is missing in lv-wm-prayer (it deletes old container images so they do not add a small monthly storage bill). firebase-tools stops with an error when it is missing, because this workflow never passes \`--force\`."
+        echo ""
+        echo "One-time fix, run by Anthony from the Mac (about 1 minute; it changes a project setting, so only with his go):"
+        echo ""
+        echo "\`npx firebase-tools functions:artifacts:setpolicy --project lv-wm-prayer\`"
+        echo ""
+        echo "This run is marked failed on purpose so it gets noticed."
+      } | tee -a "$summary"
+      echo "::error::The GroupMe Functions ARE live; only the Artifact Registry cleanup policy is missing. One-time fix: npx firebase-tools functions:artifacts:setpolicy --project lv-wm-prayer (never --force)."
+      exit 1
+    fi
+    {
+      echo "### Release result: finished with errors, and the cleanup policy is also missing"
+      echo ""
+      echo "Confirmed live in the log: ${confirmed[*]:-none}. Not confirmed: ${unconfirmed[*]:-none}."
+      echo ""
+      echo "Read the deploy step's log before doing anything else. The cleanup policy one-time fix (Anthony, from the Mac, only with his go) is \`npx firebase-tools functions:artifacts:setpolicy --project lv-wm-prayer\`."
+    } | tee -a "$summary"
+    echo "::error::The GroupMe release finished with errors. Confirmed live: ${confirmed[*]:-none}. Not confirmed: ${unconfirmed[*]:-none}."
+    exit 1
+  fi
+
+  if [ "$rc" -ne 0 ] || [ "$had_errors" -eq 1 ]; then
+    {
+      echo "### Release result: failed (exit $rc)"
+      echo ""
+      echo "Confirmed live in the log: ${confirmed[*]:-none}. Not confirmed: ${unconfirmed[*]:-none}."
+      echo ""
+      echo "Read the deploy step's log. Functions listed as confirmed are already running the new code."
+    } | tee -a "$summary"
+    echo "::error::The GroupMe release failed (exit $rc). Confirmed live: ${confirmed[*]:-none}. Not confirmed: ${unconfirmed[*]:-none}."
+    [ "$rc" -ne 0 ] && exit "$rc"
+    exit 1
+  fi
+
+  if [ "${#unconfirmed[@]}" -ne 0 ]; then
+    {
+      echo "### Release result: firebase-tools exited 0, but the log does not confirm every Function"
+      echo ""
+      echo "Confirmed: ${confirmed[*]:-none}. Not confirmed: ${unconfirmed[*]}. Check the deploy step's log."
+    } | tee -a "$summary"
+    echo "::error::The deploy exited 0 but the log does not confirm: ${unconfirmed[*]}."
+    exit 1
+  fi
+  {
+    echo "### Release result: done"
+    echo ""
+    echo "Live now: $names"
+  } | tee -a "$summary"
 }
 
 check_command() {
@@ -149,5 +237,6 @@ case "${1:-}" in
   source) check_source ;;
   window) check_window ;;
   command) shift; check_command "$@" ;;
-  *) block "usage: deploy-guard.sh only | source | window | command <command...>" ;;
+  result) shift; check_result "$@" ;;
+  *) block "usage: deploy-guard.sh only | source | window | command <command...> | result <exit code> <log>" ;;
 esac

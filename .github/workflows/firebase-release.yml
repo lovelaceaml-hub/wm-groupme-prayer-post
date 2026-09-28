@@ -4,7 +4,7 @@ name: Firebase release (GroupMe Functions only)
 # only: the list is PINNED_FUNCTIONS in .github/scripts/deploy-guard.sh.
 # Run only when Anthony says to release the GroupMe post. It never touches
 # Morning Prayer's Hosting or Firestore rules in the same project, never uses
-# --force, and refuses to run from 18:45 to 19:15 Pacific (the 7 PM post).
+# --force, and refuses to run from 18:30 to 19:15 Pacific (the 7 PM post).
 # There is no preview workflow for this repository.
 
 on:
@@ -87,11 +87,17 @@ jobs:
 
       - name: Deploy the pinned Functions (guarded)
         run: |
+          set -o pipefail
           bash .github/scripts/deploy-guard.sh window
           only="$(bash .github/scripts/deploy-guard.sh only)"
           cmd=(npx --yes firebase-tools@15 deploy --only "$only" --project lv-wm-prayer --non-interactive)
           bash .github/scripts/deploy-guard.sh command "${cmd[@]}"
-          "${cmd[@]}"
+          # Keep the output so the next line can tell "Functions live, only the
+          # Artifact Registry cleanup policy missing" apart from a real failure.
+          # That case still ends red, with a plain summary and the one-time fix.
+          rc=0
+          "${cmd[@]}" 2>&1 | tee "$RUNNER_TEMP/deploy.log" || rc=$?
+          bash .github/scripts/deploy-guard.sh result "$rc" "$RUNNER_TEMP/deploy.log"
 
       - name: Remove deploy credentials
         if: always()
