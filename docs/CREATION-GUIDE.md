@@ -119,6 +119,6 @@ prayer app with `--only hosting,firestore`.
 
 1. `firebase login` as the owner of `lv-wm-prayer`.
 2. Create a GroupMe bot, set `GROUPME_BOT_ID` secret (Setup Guide, Steps 1–2).
-3. `firebase deploy --only functions`.
+3. `firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync --project lv-wm-prayer`.
 That's the whole system. Built on Firebase Functions v2, the same pattern as the sibling
 `worship-duty-app/functions`.

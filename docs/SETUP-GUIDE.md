@@ -69,7 +69,7 @@ https://console.firebase.google.com → *lv-wm-prayer* → **Upgrade**. (This is
 
 ```bash
 cd wm-groupme-prayer-post
-firebase deploy --only functions
+firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync --project lv-wm-prayer
 ```
 
 This creates/updates three functions in `lv-wm-prayer`:
@@ -103,7 +103,7 @@ If it warns about a cleanup policy, run once:
 2. Update the secret and redeploy:
    ```bash
    firebase functions:secrets:set GROUPME_BOT_ID   # paste the REAL group's Bot ID
-   firebase deploy --only functions
+   firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync --project lv-wm-prayer
    ```
 
 ---
