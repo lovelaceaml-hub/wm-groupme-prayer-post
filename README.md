@@ -40,9 +40,42 @@ which only confirms the code parses.
 
 ## Deploying
 
-It's deployed as a Firebase Cloud Function with `firebase deploy --only functions` from this repo,
-after the GroupMe bot ID is stored as a Firebase secret. The full steps are in the
-[Setup Guide](docs/SETUP-GUIDE.md).
+It's deployed as three Firebase Cloud Functions (`wmGroupmePost`, `wmGroupmePostPreview`,
+`wmScheduleSync`) from this repo, after the GroupMe bot ID is stored as a Firebase secret. Always
+name all three; never run a bare `firebase deploy` or a bare `--only functions`, because the
+`lv-wm-prayer` project is shared with Morning Prayer:
+
+```bash
+firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync --project lv-wm-prayer
+```
+
+The full steps are in the [Setup Guide](docs/SETUP-GUIDE.md).
+
+### Releasing from a cloud session
+
+Added 2026-09-28 with PR #3 (Cloud Deploys plan). The rules above still apply.
+
+- There is no preview for this repository.
+- Production: only when Anthony says in chat to release the GroupMe post, or when he presses Run
+  workflow himself at
+  https://github.com/lovelaceaml-hub/wm-groupme-prayer-post/actions/workflows/firebase-release.yml
+  (branch `main`). This is enforced by instruction, not by GitHub (GitHub Free has no protected
+  branches). If the permission system refuses, do not work around it.
+- Pinned scope: the command above with `--non-interactive`, built from `PINNED_FUNCTIONS` in
+  `.github/scripts/deploy-guard.sh`. It never uses `--force`, refuses to run between 18:30 and
+  19:15 Pacific, and fails closed unless `functions/index.js` exports exactly those three.
+- Current status: the release button stops at a Google permission pre-check before deploying
+  anything, so it is unproven. The live Functions are not affected.
+- Runtime: `firebase.json` uses `nodejs20`. Google stops updates to Node.js 20 functions on
+  2026-10-30; after that date the button refuses to run until the runtime moves to `nodejs22`
+  (a separate reviewed change).
+- The button does NOT deploy Morning Prayer's Hosting or Firestore rules.
+- Rollback: there is no one-click rollback for Functions. Revert the change on `main`, then
+  release again. Functions console: https://console.firebase.google.com/project/lv-wm-prayer/functions
+- Deploy key: service account `gh-functions-deploy@lv-wm-prayer` in the repository secret
+  `FIREBASE_SERVICE_ACCOUNT`. It can deploy code that runs as the project's default compute
+  account, which holds Editor on `lv-wm-prayer`, so treat the key as Editor-level. Rotate the key
+  by 2027-09-29.
 
 ## What it posts
 
