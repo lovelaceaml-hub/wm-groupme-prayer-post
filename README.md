@@ -11,6 +11,8 @@ holiday notice, or nothing, based on the schedule.
   is reversible; it posts nothing until someone resumes it). Schedule sync live: `wmScheduleSync`
   keeps the Morning Prayer schedule current every 30 minutes.
 - **Docs:**
+  - [Handoff](docs/HANDOFF.md), current state, change log and next work
+  - [Agent instructions](AGENTS.md), deploy rules and checks for any AI agent working here
   - [User Manual](docs/USER-MANUAL.md) — use and adjust the automatic GroupMe post
   - [Setup Guide](docs/SETUP-GUIDE.md) — deploy this from scratch
   - [Creation Guide](docs/CREATION-GUIDE.md) — how the WM GroupMe post works
@@ -72,6 +74,9 @@ Added 2026-09-28 with PR #3 (Cloud Deploys plan). The rules above still apply.
   compute account instead). The deploy step therefore sets `FIREBASE_SKIP_INFORMATIONAL_IAM`
   (Anthony's go, 2026-10-01), which skips only firebase-tools' advisory permission self-tests;
   Google still authorizes every real API call.
+- First real release: 2026-10-02 06:53 UTC (October 1 in Las Vegas), green, all three Functions
+  updated:
+  https://github.com/lovelaceaml-hub/wm-groupme-prayer-post/actions/runs/36975719008
 - Runtime: `firebase.json` uses `nodejs22` (moved from `nodejs20` in October 2026, before Google
   stopped updates to Node.js 20 functions on 2026-10-30). Google stops updates to Node.js 22
   functions on 2027-10-31; the button warns from 2027-04-30 and refuses after 2027-10-31 until
