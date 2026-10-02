@@ -7,7 +7,9 @@ holiday notice, or nothing, based on the schedule.
 ## Quick links
 
 - **Website:** none — this posts to GroupMe automatically every night at 7 PM; there's nothing to open.
-- **Status:** Live
+- **Status:** Nightly GroupMe post paused since 2026-09-14 (its Cloud Scheduler job is paused, which
+  is reversible; it posts nothing until someone resumes it). Schedule sync live: `wmScheduleSync`
+  keeps the Morning Prayer schedule current every 30 minutes.
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — use and adjust the automatic GroupMe post
   - [Setup Guide](docs/SETUP-GUIDE.md) — deploy this from scratch
@@ -36,7 +38,8 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
 ## Tests
 
 There are no automated tests yet. A quick safety check is `node --check functions/index.js`,
-which only confirms the code parses.
+which only confirms the code parses. The release guard's own check is
+`bash .github/scripts/deploy-guard.sh source`.
 
 ## Deploying
 
@@ -64,11 +67,15 @@ Added 2026-09-28 with PR #3 (Cloud Deploys plan). The rules above still apply.
 - Pinned scope: the command above with `--non-interactive`, built from `PINNED_FUNCTIONS` in
   `.github/scripts/deploy-guard.sh`. It never uses `--force`, refuses to run between 18:30 and
   19:15 Pacific, and fails closed unless `functions/index.js` exports exactly those three.
-- Current status: the release button stops at a Google permission pre-check before deploying
-  anything, so it is unproven. The live Functions are not affected.
-- Runtime: `firebase.json` uses `nodejs20`. Google stops updates to Node.js 20 functions on
-  2026-10-30; after that date the button refuses to run until the runtime moves to `nodejs22`
-  (a separate reviewed change).
+- Permission pre-check: firebase-tools tests `actAs` on the App Engine default account before any
+  Functions deploy, and the deploy account deliberately lacks it (2nd gen Functions run as the
+  compute account instead). The deploy step therefore sets `FIREBASE_SKIP_INFORMATIONAL_IAM`
+  (Anthony's go, 2026-10-01), which skips only firebase-tools' advisory permission self-tests;
+  Google still authorizes every real API call.
+- Runtime: `firebase.json` uses `nodejs22` (moved from `nodejs20` in October 2026, before Google
+  stopped updates to Node.js 20 functions on 2026-10-30). Google stops updates to Node.js 22
+  functions on 2027-10-31; the button warns from 2027-04-30 and refuses after 2027-10-31 until
+  the runtime moves again (a separate reviewed change).
 - The button does NOT deploy Morning Prayer's Hosting or Firestore rules.
 - Rollback: there is no one-click rollback for Functions. Revert the change on `main`, then
   release again. Functions console: https://console.firebase.google.com/project/lv-wm-prayer/functions

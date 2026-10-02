@@ -58,12 +58,19 @@ check_source() {
     if (f.source !== "functions") fail("the Functions source must be \"functions\".");
     if (f.codebase && f.codebase !== "default") fail("the Functions codebase must be the default one, so functions:<name> cannot match a codebase.");
     if (f.predeploy || f.postdeploy) fail("predeploy/postdeploy hooks are not expected; review them before releasing.");
-    // Google decommissions the Node.js 20 runtime on 2026-10-30; after that,
+    // Google decommissions each Node.js runtime on a fixed date; after that,
     // existing functions can no longer be updated on it
     // (https://docs.cloud.google.com/functions/docs/runtime-support).
-    if (f.runtime === "nodejs20") {
-      if (new Date() >= new Date("2026-10-30T00:00:00Z")) fail("firebase.json still uses the nodejs20 runtime, which Google decommissioned on 2026-10-30; updates are refused. Move to nodejs22 in a reviewed pull request first.");
-      console.log("::warning::firebase.json uses nodejs20, which Google decommissions on 2026-10-30 (https://docs.cloud.google.com/functions/docs/runtime-support). Plan the move to nodejs22.");
+    // Warn from the deprecation date (six months before), refuse from the
+    // decommission date.
+    const RUNTIME_END = {
+      nodejs20: { deprecated: "2026-04-30", decommissioned: "2026-10-30" },
+      nodejs22: { deprecated: "2027-04-30", decommissioned: "2027-10-31" },
+    };
+    const end = RUNTIME_END[f.runtime];
+    if (end) {
+      if (new Date() >= new Date(end.decommissioned + "T00:00:00Z")) fail("firebase.json still uses the " + f.runtime + " runtime, which Google decommissioned on " + end.decommissioned + "; updates are refused. Move to a newer Node.js runtime in a reviewed pull request first.");
+      if (new Date() >= new Date(end.deprecated + "T00:00:00Z")) console.log("::warning::firebase.json uses " + f.runtime + ", which Google decommissions on " + end.decommissioned + " (https://docs.cloud.google.com/functions/docs/runtime-support). Plan the move to a newer Node.js runtime.");
     }
     console.log("Guard: firebase.json has one default Functions codebase in functions/ and nothing else.");
   ' "$ROOT/firebase.json"

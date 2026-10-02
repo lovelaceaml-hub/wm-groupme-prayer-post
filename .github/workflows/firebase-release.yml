@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: functions/package-lock.json
 
@@ -86,6 +86,13 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-sa.json" >> "$GITHUB_ENV"
 
       - name: Deploy the pinned Functions (guarded)
+        env:
+          # Skips only firebase-tools' advisory testIamPermissions self-tests
+          # (Anthony's go, 2026-10-01). The one that matters here checks actAs on
+          # the App Engine account, which 2nd gen Functions never run as; the
+          # deploy account has actAs on the compute account they do run as.
+          # Grants nothing: Google still authorizes every real API call.
+          FIREBASE_SKIP_INFORMATIONAL_IAM: "true"
         run: |
           set -o pipefail
           bash .github/scripts/deploy-guard.sh window
