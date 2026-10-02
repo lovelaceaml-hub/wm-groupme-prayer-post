@@ -26,7 +26,7 @@ Firebase (project lv-wm-prayer)
                                              │    mpg_schedule/{date} + mpg_overrides/{date}
                                              │    (override host wins; PRAY DAILY APP = holiday,
                                              │     VOLUNTEER = open, zoomUrl from mpg_app/settings)
-                                             ├─ build the message (buildMessage)
+                                             ├─ build the message (composePost)
                                              └─ POST to GroupMe Bot API ──▶ the group
                                           (dedup marker written to mpg_sent/{date})
 ```

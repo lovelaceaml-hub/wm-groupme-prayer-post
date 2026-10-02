@@ -98,8 +98,9 @@ opens the app.)
 - **The Zoom link, Meeting ID, or Passcode:** the link comes from the prayer app's settings
   (`mpg_app/settings.zoomUrl`); the Meeting ID and Passcode are constants near the top of
   `functions/index.js` (`MEETING_ID`, `PASSCODE`). Ask Claude to change them and redeploy.
-- **The wording / closing line / 7:00 PM time:** in `functions/index.js` — `buildMessage()` for
-  wording and the `'0 19 * * *'` schedule for the time. Change and redeploy.
+- **The wording / closing line / 7:00 PM time:** in `functions/index.js` — `composePost()`
+  (with `buildFeature()` for the featured "tomorrow" block) for wording and the `'0 19 * * *'`
+  schedule for the time. Change and redeploy.
 - **Which GroupMe group it posts to:** that is set by **which group the bot belongs to.** To move
   it to a different group, make a bot in that group and update the `GROUPME_BOT_ID` secret (see the
   Setup Guide, "Go live").
