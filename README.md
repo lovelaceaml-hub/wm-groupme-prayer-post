@@ -67,8 +67,11 @@ Added 2026-09-28 with PR #3 (Cloud Deploys plan). The rules above still apply.
 - Pinned scope: the command above with `--non-interactive`, built from `PINNED_FUNCTIONS` in
   `.github/scripts/deploy-guard.sh`. It never uses `--force`, refuses to run between 18:30 and
   19:15 Pacific, and fails closed unless `functions/index.js` exports exactly those three.
-- Current status: the release button stops at a Google permission pre-check before deploying
-  anything, so it is unproven. The live Functions are not affected.
+- Permission pre-check: firebase-tools tests `actAs` on the App Engine default account before any
+  Functions deploy, and the deploy account deliberately lacks it (2nd gen Functions run as the
+  compute account instead). The deploy step therefore sets `FIREBASE_SKIP_INFORMATIONAL_IAM`
+  (Anthony's go, 2026-10-01), which skips only firebase-tools' advisory permission self-tests;
+  Google still authorizes every real API call.
 - Runtime: `firebase.json` uses `nodejs22` (moved from `nodejs20` in October 2026, before Google
   stopped updates to Node.js 20 functions on 2026-10-30). Google stops updates to Node.js 22
   functions on 2027-10-31; the button warns from 2027-04-30 and refuses after 2027-10-31 until
