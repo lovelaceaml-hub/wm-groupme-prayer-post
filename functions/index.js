@@ -343,7 +343,9 @@ async function postToGroupMe(botId, text, attachments) {
   });
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '');
-    throw new Error('GroupMe post failed: ' + resp.status + ' ' + detail);
+    const err = new Error('GroupMe post failed: ' + resp.status + ' ' + detail);
+    err.status = resp.status; // GroupMe answered with an error, so nothing was posted
+    throw err;
   }
 }
 
@@ -359,8 +361,8 @@ exports.wmGroupmePost = onSchedule(
       return;
     }
     // GroupMe bot posts are limited to 1000 characters; warn so it shows in the logs.
-    if (info.text.length > GROUPME_MAX_TEXT) {
-      logger.warn('wmGroupmePost: text is over the GroupMe limit', { date: iso, len: info.text.length });
+    if (codePointLen(info.text) > GROUPME_MAX_TEXT) {
+      logger.warn('wmGroupmePost: text is over the GroupMe limit', { date: iso, len: codePointLen(info.text) });
     }
     const botId = GROUPME_BOT_ID.value();
     // Turn host names into real @mentions when possible; never let it block the post.
@@ -389,7 +391,13 @@ exports.wmGroupmePost = onSchedule(
     try {
       await postToGroupMe(botId, info.text, attachments);
     } catch (e) {
-      await marker.delete().catch(() => {}); // free the date so a retry can post
+      if (e && e.status) {
+        await marker.delete().catch(() => {}); // GroupMe refused it: free the date for a retry
+      } else {
+        // Timeout or network error: GroupMe may still have posted, so keep the claim.
+        await marker.set({ t: Date.now(), status: 'unknown' }).catch(() => {});
+        logger.error('wmGroupmePost: post outcome unknown — date kept claimed', { date: iso, err: String(e) });
+      }
       throw e;
     }
     // No post text here: it carries the Zoom link and passcode.
