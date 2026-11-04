@@ -37,10 +37,6 @@ const db = getFirestore();
 const REGION = 'us-central1';
 const TZ = 'America/Los_Angeles';
 
-// Temporary operational pause requested on 2026-08-04. The scheduled job can
-// remain enabled because this guard automatically resumes posting on Sunday.
-const GROUPME_PAUSE_UNTIL = '2026-08-09T00:00:00-07:00';
-
 // The GroupMe Bot ID is a secret set with:
 //   firebase functions:secrets:set GROUPME_BOT_ID
 const GROUPME_BOT_ID = defineSecret('GROUPME_BOT_ID');
@@ -350,10 +346,6 @@ exports.wmGroupmePost = onSchedule(
   { schedule: '0 19 * * *', timeZone: TZ, region: REGION,
     secrets: [GROUPME_BOT_ID, GROUPME_ACCESS_TOKEN] },
   async () => {
-    if (Date.now() < Date.parse(GROUPME_PAUSE_UNTIL)) {
-      logger.info('wmGroupmePost: temporarily paused', { until: GROUPME_PAUSE_UNTIL });
-      return;
-    }
     const iso = addDaysISO(laToday(new Date()), 1); // tomorrow
     const info = await composePost(iso);
     if (!info.willPost) {
