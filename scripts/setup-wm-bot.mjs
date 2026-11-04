@@ -27,7 +27,10 @@ const LOGO = join(REPO, 'assets', 'wm-logo.png');
 const API = 'https://api.groupme.com/v3';
 // On this Mac the Firebase CLI runs through npx (there's no `firebase` binary), and
 // npx needs a writable cache. The .command wrapper puts node/npx on PATH.
-const FB = 'npx -y firebase-tools@latest';
+const FB = 'npx -y firebase-tools@15';
+// Name each function: lv-wm-prayer is shared with morning-prayer-app, and a
+// bare `--only functions` could delete or overwrite Functions it does not own.
+const ONLY = 'functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync';
 const FB_ENV = { ...process.env, npm_config_cache: process.env.npm_config_cache || '/tmp/npm-cache' };
 
 const token = (process.env.GROUPME_TOKEN || '').trim();
@@ -156,7 +159,7 @@ function secretSet(name, value) {
 
   step('Deploying the bot with the new features (this can take a couple of minutes)…');
   try {
-    execSync(`${FB} deploy --only functions --project ${PROJECT}`,
+    execSync(`${FB} deploy --only ${ONLY} --project ${PROJECT}`,
       { stdio: 'inherit', cwd: REPO, env: FB_ENV });
   } catch (_) {
     console.error('\n⚠️  Deploy failed — rolling back so nothing breaks…');

@@ -33,7 +33,8 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
   own, no browser needed).
 - `functions/package.json` — its dependencies.
 - `firebase.json` / `.firebaserc` — deploy config (targets `lv-wm-prayer`).
-- `scripts/` — the one-time **Set Up WM Bot** helper (bot picture and @mentions).
+- `scripts/` — the one-time **Set Up WM Bot** helper (bot picture and @mentions). It deploys the
+  three named functions straight from the Mac, so run it only on Anthony's go.
 - `assets/` — the bot's logo.
 - `docs/` — plain-language **User Manual**, **Setup Guide**, and **Creation Guide**.
 

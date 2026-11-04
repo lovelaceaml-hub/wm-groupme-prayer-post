@@ -20,7 +20,9 @@ account that is a member of the target group.
 (from https://dev.groupme.com/ → "Access Token"), then does everything below automatically:
 uploads the WM logo, tests it in your test group and waits for you to confirm, then creates the
 new bot with the picture, saves the token so host names become real @mentions, deploys, and
-removes the old bot. If the deploy fails it rolls back so nothing breaks. The manual steps below
+removes the old bot. If the deploy fails it rolls back so nothing breaks. Its deploy names the
+three functions only (never a bare `--only functions`), but it runs from the Mac outside the
+release workflow and its 18:30–19:15 Pacific check, so run it only on Anthony's go and not near 7 PM. The manual steps below
 are only for reference.
 
 ### Give the bot a picture (manual reference)
@@ -52,7 +54,8 @@ Find `group_id` and existing bots with: `curl "https://api.groupme.com/v3/bots?t
 
 ```bash
 cd wm-groupme-prayer-post
-firebase functions:secrets:set GROUPME_BOT_ID    # paste the Bot ID when prompted
+firebase functions:secrets:set GROUPME_BOT_ID --project lv-wm-prayer         # paste the Bot ID when prompted
+firebase functions:secrets:set GROUPME_ACCESS_TOKEN --project lv-wm-prayer   # optional: turns host names into @mentions
 ```
 
 ---
@@ -115,5 +118,5 @@ If it warns about a cleanup policy, run once:
   Do **not** run a full `firebase deploy` from `morning-prayer-app` — with no functions defined it
   could offer to delete these functions.
 - The schedule/holiday/host data lives in the prayer app's Firestore (`mpg_schedule`,
-  `mpg_overrides`, `mpg_app/settings`). This project reads them at post time **and** keeps them
+  `mpg_overrides`, `mpg_app/settings`, `mpg_app/pwp`; plus this project's own `mpg_sent` markers). This project reads them at post time **and** keeps them
   synced from the Google Sheets via `wmScheduleSync` (every 30 min) — see `CREATION-GUIDE.md`.
