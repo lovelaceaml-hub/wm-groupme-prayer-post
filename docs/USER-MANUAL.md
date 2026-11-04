@@ -12,14 +12,14 @@ Every evening at **7:00 PM (Las Vegas time)** it looks up **tomorrow** in your
 
 - **A gathering day** →
   > 🙏 Tomorrow's WM Prayer Gathering — Friday, July 10
-  > Host: B. Elias Irias
+  > Host: B. Example Host
   >
   > 7:00 AM Prayer Gathering
   > Join Zoom Meeting
   > (Zoom link)
   >
-  > Meeting ID: 825 8673 6166
-  > Passcode: PRAY
+  > Meeting ID: (the `MEETING_ID` constant in functions/index.js)
+  > Passcode: (the `PASSCODE` constant)
   >
   > 📖 Reading: (tomorrow's daily reading)
   > (link to the reading)
@@ -47,7 +47,7 @@ nights only, the kickoff post adds a **"This month's theme:"** line to that same
 *Monthly PWP #1* column) — just once a week.
 
 On **Sunday–Thursday** nights, the post also adds a **"Rest of this week"** list of the remaining
-weekday hosts (e.g. `Wed, Jul 22 — B. Paul Jasinto`; holidays show "No meeting (Pray Daily App)",
+weekday hosts (e.g. `Wed, Jul 22 — B. Example Host`; holidays show "No meeting (Pray Daily App)",
 volunteer days show "Volunteer needed").
 
 On **Friday** nights it posts **"Next week's hosts"** — the whole Mon–Fri lineup for the coming
@@ -63,7 +63,7 @@ The post appears from your GroupMe **bot** (name and picture you chose).
 
 **Host @mentions:** the featured host's name is posted as a real GroupMe **@mention** — it shows
 highlighted/tappable and **pings that person** that it's their day. The bot matches the schedule
-name (e.g. "E. Simon Kwak") to that person's GroupMe account by name, ignoring the title initial.
+name (e.g. "B. Example Host") to that person's GroupMe account by name, ignoring the title initial.
 If it can't confidently match someone (they're not in the group, or their GroupMe nickname is too
 different), their name is simply left as plain text — **no one wrong ever gets pinged.** The
 **Friday** look-ahead @mentions each of next week's hosts once. To make this work the bot needs
@@ -97,10 +97,10 @@ opens the app.)
 - **Who's hosting / holidays:** edit the Google Sheet. Nothing else to do.
 - **The Zoom link, Meeting ID, or Passcode:** the link comes from the prayer app's settings
   (`mpg_app/settings.zoomUrl`); the Meeting ID and Passcode are constants near the top of
-  `functions/index.js` (`MEETING_ID`, `PASSCODE`). Ask Claude to change them and redeploy.
+  `functions/index.js` (`MEETING_ID`, `PASSCODE`). Ask Claude to change them, then release through the Firebase release workflow (Anthony's go only).
 - **The wording / closing line / 7:00 PM time:** in `functions/index.js` — `composePost()`
   (with `buildFeature()` for the featured "tomorrow" block) for wording and the `'0 19 * * *'`
-  schedule for the time. Change and redeploy.
+  schedule for the time. Change, then release through the Firebase release workflow.
 - **Which GroupMe group it posts to:** that is set by **which group the bot belongs to.** To move
   it to a different group, make a bot in that group and update the `GROUPME_BOT_ID` secret (see the
   Setup Guide, "Go live").
@@ -131,6 +131,10 @@ curl -X POST https://api.groupme.com/v3/bots/post \
 ```
 
 ## If posts stop
+
+First: the post has been **paused on purpose since 2026-09-14**. Its Cloud Scheduler job
+`firebase-schedule-wmGroupmePost-us-central1` is PAUSED, so nothing posts until Anthony resumes it.
+If that is not the reason, read on.
 
 Check the function logs in the Firebase Console → **Functions → wmGroupmePost → Logs**, and confirm
 the bot still exists at https://dev.groupme.com/bots.

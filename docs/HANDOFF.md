@@ -16,6 +16,26 @@
 
 ## Change log
 
+### 2026-11-03 (Pacific): end-to-end review, not released
+
+Branch `review/2026-11-03`; full write-up in `docs/reviews/2026-11-03-review.md`. Nothing was
+deployed; the code changes go live only with the next release through the workflow.
+
+- `wmGroupmePost`: the `mpg_sent` marker is claimed with an atomic `create()` just before posting
+  (no double post from overlapping runs; a failed post frees the date) and no longer stores the
+  post text. Members lookup sends the token in a header, checks status and times out; the post
+  times out after 15 s; a warning is logged over 1000 characters. Expired `GROUPME_PAUSE_UNTIL`
+  guard removed.
+- `wmGroupmePostPreview`: impossible dates fall back to tomorrow; a compose error returns 500.
+- `scripts/setup-wm-bot.mjs`: deploys the three named functions with `firebase-tools@15`.
+- Release workflow: `actions/checkout` and `actions/setup-node` v4 to v5.
+- Docs: Meeting ID and passcode removed from the User Manual; real member names there replaced with
+  "B. Example Host"; paused status and release path stated.
+
+### 2026-10-17: full-suite testing rule
+
+`c1a829e` added the full-suite testing rule to AGENTS.md and `.github/copilot-instructions.md`.
+
 ### 2026-10-01 (Pacific): Node.js 20 to 22, release button fixed
 
 Why: Google stops updates to Node.js 20 Cloud Functions on 2026-10-30, and `wmScheduleSync` keeps
@@ -44,10 +64,7 @@ Evidence:
 
 ## Next work (none urgent)
 
-1. `scripts/setup-wm-bot.mjs` still deploys with a bare `--only functions`; narrow it to the three
-   named functions before anyone reruns it.
-2. The GitHub Actions runner warns that `actions/checkout@v4` and `actions/setup-node@v4` target
-   Node.js 20 (GitHub already runs them on 24); move to newer major versions sometime.
-3. Dead code: the `GROUPME_PAUSE_UNTIL` guard in `functions/index.js` expired on 2026-08-09.
-4. Node.js 22 updates end 2027-10-31 (the guard warns from 2027-04-30). Rotate the deploy key by
+1. Done 2026-11-03 (setup script narrowed, Actions v5, pause guard removed). See the review doc
+   for what is left: dependency majors, moving the Zoom details out of code, the public preview.
+2. Node.js 22 updates end 2027-10-31 (the guard warns from 2027-04-30). Rotate the deploy key by
    2027-09-29.
