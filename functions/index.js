@@ -36,10 +36,7 @@ const db = getFirestore();
 
 const REGION = 'us-central1';
 const TZ = 'America/Los_Angeles';
-
-// Temporary operational pause requested on 2026-08-04. The scheduled job can
-// remain enabled because this guard automatically resumes posting on Sunday.
-const GROUPME_PAUSE_UNTIL = '2026-08-09T00:00:00-07:00';
+const GROUPME_MAX_TEXT = 1000;
 
 // The GroupMe Bot ID is a secret set with:
 //   firebase functions:secrets:set GROUPME_BOT_ID
@@ -289,12 +286,16 @@ function codePointLen(str) { return [...str].length; }
 
 // Read the members of the group this bot posts to: bots-list → our group_id → members.
 async function fetchGroupMembers(botId, token) {
-  const enc = encodeURIComponent(token);
-  const botsRes = await fetch('https://api.groupme.com/v3/bots?token=' + enc);
+  // Token in a header, not the URL, so it cannot end up in proxy or error logs.
+  const opts = { headers: { 'X-Access-Token': token }, signal: AbortSignal.timeout(8000) };
+  const botsRes = await fetch('https://api.groupme.com/v3/bots', opts);
+  if (!botsRes.ok) throw new Error('GroupMe bots lookup failed: ' + botsRes.status);
   const bots = ((await botsRes.json()).response) || [];
   const me = bots.find(b => b.bot_id === botId);
   if (!me || !me.group_id) return [];
-  const gRes = await fetch('https://api.groupme.com/v3/groups/' + me.group_id + '?token=' + enc);
+  const gRes = await fetch('https://api.groupme.com/v3/groups/' + encodeURIComponent(me.group_id),
+    { headers: { 'X-Access-Token': token }, signal: AbortSignal.timeout(8000) });
+  if (!gRes.ok) throw new Error('GroupMe group lookup failed: ' + gRes.status);
   const g = ((await gRes.json()).response) || {};
   return (g.members || []).map(m => ({ user_id: m.user_id, norm: normName(m.nickname || m.name || '') }));
 }
@@ -337,11 +338,14 @@ async function postToGroupMe(botId, text, attachments) {
   const resp = await fetch('https://api.groupme.com/v3/bots/post', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000)
   });
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '');
-    throw new Error('GroupMe post failed: ' + resp.status + ' ' + detail);
+    const err = new Error('GroupMe post failed: ' + resp.status + ' ' + detail);
+    err.status = resp.status; // GroupMe answered with an error, so nothing was posted
+    throw err;
   }
 }
 
@@ -350,20 +354,15 @@ exports.wmGroupmePost = onSchedule(
   { schedule: '0 19 * * *', timeZone: TZ, region: REGION,
     secrets: [GROUPME_BOT_ID, GROUPME_ACCESS_TOKEN] },
   async () => {
-    if (Date.now() < Date.parse(GROUPME_PAUSE_UNTIL)) {
-      logger.info('wmGroupmePost: temporarily paused', { until: GROUPME_PAUSE_UNTIL });
-      return;
-    }
     const iso = addDaysISO(laToday(new Date()), 1); // tomorrow
     const info = await composePost(iso);
     if (!info.willPost) {
       logger.info('wmGroupmePost: nothing to post', { date: iso });
       return;
     }
-    const marker = db.collection('mpg_sent').doc(iso);
-    if ((await marker.get()).exists) {
-      logger.info('wmGroupmePost: already posted for this date — skipping', { date: iso });
-      return;
+    // GroupMe bot posts are limited to 1000 characters; warn so it shows in the logs.
+    if (codePointLen(info.text) > GROUPME_MAX_TEXT) {
+      logger.warn('wmGroupmePost: text is over the GroupMe limit', { date: iso, len: codePointLen(info.text) });
     }
     const botId = GROUPME_BOT_ID.value();
     // Turn host names into real @mentions when possible; never let it block the post.
@@ -377,8 +376,32 @@ exports.wmGroupmePost = onSchedule(
     } catch (e) {
       logger.warn('wmGroupmePost: mention step failed — posting without mentions', { err: String(e) });
     }
-    await postToGroupMe(botId, info.text, attachments);
-    await marker.set({ t: Date.now(), text: info.text });
+    // Claim the date atomically before posting, so two overlapping runs (a retry or
+    // a manual run) can never both post. create() fails if the marker already exists.
+    const marker = db.collection('mpg_sent').doc(iso);
+    try {
+      await marker.create({ t: Date.now(), status: 'pending' });
+    } catch (e) {
+      if (e && e.code === 6) { // ALREADY_EXISTS
+        logger.info('wmGroupmePost: already posted for this date — skipping', { date: iso });
+        return;
+      }
+      throw e;
+    }
+    try {
+      await postToGroupMe(botId, info.text, attachments);
+    } catch (e) {
+      if (e && e.status) {
+        await marker.delete().catch(() => {}); // GroupMe refused it: free the date for a retry
+      } else {
+        // Timeout or network error: GroupMe may still have posted, so keep the claim.
+        await marker.set({ t: Date.now(), status: 'unknown' }).catch(() => {});
+        logger.error('wmGroupmePost: post outcome unknown — date kept claimed', { date: iso, err: String(e) });
+      }
+      throw e;
+    }
+    // No post text here: it carries the Zoom link and passcode.
+    await marker.set({ t: Date.now(), status: 'sent', len: info.text.length });
     logger.info('wmGroupmePost: posted', { date: iso });
 
     // prune dedup markers older than 30 days
@@ -396,10 +419,15 @@ exports.wmGroupmePost = onSchedule(
    The schedule is already world-readable via Firestore rules. */
 exports.wmGroupmePostPreview = onRequest({ region: REGION }, async (req, res) => {
   const q = (req.query.date || '').toString();
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : addDaysISO(laToday(new Date()), 1);
-  const info = await composePost(iso);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(q) && addDaysISO(q, 0) === q; // rejects 2026-13-45
+  const iso = valid ? q : addDaysISO(laToday(new Date()), 1);
   res.set('Cache-Control', 'no-store');
-  res.json(info);
+  try {
+    res.json(await composePost(iso));
+  } catch (e) {
+    logger.error('wmGroupmePostPreview: compose failed', { date: iso, err: String(e) });
+    res.status(500).json({ error: 'compose failed' });
+  }
 });
 
 /* ============================================================================
