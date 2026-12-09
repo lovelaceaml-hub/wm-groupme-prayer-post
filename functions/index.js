@@ -9,7 +9,7 @@
    What it posts, by the evening it runs:
      • Sun–Thu : tomorrow's gathering (host + 7:00 AM + Zoom), PLUS a
                  "Rest of this week" list of the remaining weekday hosts.
-     • Friday  : "Next week's hosts" preview (Mon–Fri) + the standing Zoom block.
+     • Friday  : "Next week's hosts" preview (Mon to Fri), hosts only, no Zoom block.
      • Saturday: nothing (tomorrow is Sunday — no gathering).
 
    Per day, the host comes from the sheet: a member name = gathering,
@@ -447,8 +447,8 @@ exports.wmGroupmePostPreview = onRequest({ region: REGION }, async (req, res) =>
 
    NOTE: syncHostKey/syncSameHost/SYNC_HOST_ALIASES are deliberately NOT
    named hostKey/sameHost/HOST_ALIASES — this file already has a differently
-   -behaved hostKey()/normName() above (used for @mention matching, line
-   ~276). A same-named function here would silently shadow that one
+   -behaved hostKey()/normName() above (used for @mention matching, in the
+   @mentions section). A same-named function here would silently shadow that one
    (duplicate top-level function declarations are legal JS — the later one
    wins) and quietly break @mentions with no error anywhere. Keep names
    distinct from the @mention helpers above.

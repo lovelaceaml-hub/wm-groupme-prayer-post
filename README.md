@@ -104,8 +104,8 @@ the remaining weekday hosts:
 In the week list, each day shows `Wkdy, Mon D — Host` (holiday → "No meeting (Pray Daily App)", volunteer →
 "Volunteer needed"; days with nothing scheduled are skipped).
 
-**Friday (7 PM)** — instead of a next-day feature, it posts **next week's host lineup** (Mon–Fri)
-with the standing Zoom block. **Saturday** posts nothing.
+**Friday (7 PM)**: instead of a next-day feature, it posts **next week's host lineup** (Mon to Fri),
+hosts only with no Zoom block (the daily posts carry it). **Saturday** posts nothing.
 
 Every post ends with: *"Let's walk with Mother 24 hours a day! God bless you!"*
 

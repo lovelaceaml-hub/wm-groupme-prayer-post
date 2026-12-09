@@ -58,7 +58,8 @@ log line has `errors: []`.
 - **Secrets.** `GROUPME_BOT_ID` and `GROUPME_ACCESS_TOKEN` live in Secret Manager; the deploy key
   is the GitHub secret `FIREBASE_SERVICE_ACCOUNT` (rotate by 2027-09-29). Keep Zoom meeting IDs,
   passcodes, and tokens out of docs and logs.
-- **`scripts/setup-wm-bot.mjs`** currently uses bare `--only functions`; narrow it to the three
-  named functions before using it to deploy.
+- **`scripts/setup-wm-bot.mjs`** deploys the three named functions (narrowed 2026-11-03). It runs
+  from the Mac, outside the release workflow and its 18:30 to 19:15 window guard, so only on
+  Anthony's go.
 - Firestore data belongs to `morning-prayer-app`; this repo reads it and writes windowed updates
   to `mpg_schedule`, `mpg_overrides`, `mpg_app/pwp`, and `mpg_sent` markers.

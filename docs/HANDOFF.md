@@ -13,8 +13,18 @@
 - **Release button works.** First real run: 2026-10-02 06:53 UTC,
   https://github.com/lovelaceaml-hub/wm-groupme-prayer-post/actions/runs/36975719008 (green, all
   three functions updated).
+- **Main is ahead of live (checked 2026-12-09 from GitHub).** Review PR #6, merged 2026-11-04 as
+  `8a375c9`, was never released: the 2026-10-02 run above is still the only release run. The live
+  functions run the October code, so none of the 2026-11-03 changes below are in production yet.
+  Releasing is Anthony's call. Open PRs: none.
 
 ## Change log
+
+### 2026-12-09: cleanup review, not released
+
+Branch `cleanup/2026-12-09`. Comment and doc fixes only (Friday preview has no Zoom block,
+AGENTS.md no longer says the setup script uses a bare `--only functions`, this current-state
+note). No code behavior changed and nothing was deployed.
 
 ### 2026-11-03 (Pacific): end-to-end review, not released
 
