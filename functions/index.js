@@ -727,3 +727,12 @@ exports.wmScheduleSync = onSchedule(
     logger.info('wmScheduleSync: done', result);
   }
 );
+
+/* ============================================================================
+   4. Morning Prayer member and admin actions (callable from the app).
+   The code lives in mpg-members.js; see the top of that file for who may do
+   what. Exported here by name so the deploy guard can check the list.
+   ========================================================================== */
+const mpgCallables = require('./mpg-members').callables({ db, region: REGION });
+exports.mpgMember = mpgCallables.mpgMember;
+exports.mpgAdmin = mpgCallables.mpgAdmin;

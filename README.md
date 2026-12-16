@@ -31,28 +31,34 @@ already keeps in Firestore, so there is no separate spreadsheet to maintain.
 - `functions/index.js` — the scheduled function `wmGroupmePost`, a read-only preview endpoint, and
   `wmScheduleSync` (every 30 min — keeps the schedule/PWP data synced from the Google Sheets on its
   own, no browser needed).
+- `functions/mpg-members.js` — `mpgMember` and `mpgAdmin`, the callable Functions the Morning Prayer
+  app uses for PINs, admin settings, PIN resets, tap-to-mark attendance and the roster and Zoom
+  attendance sync (the browser may no longer write those itself). Who may do what is explained at
+  the top of the file.
 - `functions/package.json` — its dependencies.
+- `test/` — tests for `mpg-members.js` with an in-memory fake Firestore (made-up people only).
 - `firebase.json` / `.firebaserc` — deploy config (targets `lv-wm-prayer`).
 - `scripts/` — the one-time **Set Up WM Bot** helper (bot picture and @mentions). It deploys the
-  three named functions straight from the Mac, so run it only on Anthony's go.
+  five named functions straight from the Mac, so run it only on Anthony's go.
 - `assets/` — the bot's logo.
 - `docs/` — plain-language **User Manual**, **Setup Guide**, and **Creation Guide**.
 
 ## Tests
 
-There are no automated tests yet. A quick safety check is `node --check functions/index.js`,
-which only confirms the code parses. The release guard's own check is
-`bash .github/scripts/deploy-guard.sh source`.
+`node --test test/mpg-members.test.js` (after `npm ci --prefix functions`) tests the Morning Prayer
+member and admin Functions against an in-memory fake Firestore; nothing reaches a real project.
+The GroupMe post itself has no automated tests yet: `node --check functions/index.js` only confirms
+the code parses. The release guard's own check is `bash .github/scripts/deploy-guard.sh source`.
 
 ## Deploying
 
-It's deployed as three Firebase Cloud Functions (`wmGroupmePost`, `wmGroupmePostPreview`,
-`wmScheduleSync`) from this repo, after the GroupMe bot ID is stored as a Firebase secret. Always
-name all three; never run a bare `firebase deploy` or a bare `--only functions`, because the
+It's deployed as five Firebase Cloud Functions (`wmGroupmePost`, `wmGroupmePostPreview`,
+`wmScheduleSync`, and Morning Prayer's `mpgMember` and `mpgAdmin`) from this repo, after the GroupMe
+bot ID is stored as a Firebase secret. Always name all five; never run a bare `firebase deploy` or a bare `--only functions`, because the
 `lv-wm-prayer` project is shared with Morning Prayer:
 
 ```bash
-firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync --project lv-wm-prayer
+firebase deploy --only functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync,functions:mpgMember,functions:mpgAdmin --project lv-wm-prayer
 ```
 
 The full steps are in the [Setup Guide](docs/SETUP-GUIDE.md).
@@ -69,7 +75,7 @@ Added 2026-09-28 with PR #3 (Cloud Deploys plan). The rules above still apply.
   branches). If the permission system refuses, do not work around it.
 - Pinned scope: the command above with `--non-interactive`, built from `PINNED_FUNCTIONS` in
   `.github/scripts/deploy-guard.sh`. It never uses `--force`, refuses to run between 18:30 and
-  19:15 Pacific, and fails closed unless `functions/index.js` exports exactly those three.
+  19:15 Pacific, and fails closed unless `functions/index.js` exports exactly those five.
 - Permission pre-check: firebase-tools tests `actAs` on the App Engine default account before any
   Functions deploy, and the deploy account deliberately lacks it (2nd gen Functions run as the
   compute account instead). The deploy step therefore sets `FIREBASE_SKIP_INFORMATIONAL_IAM`

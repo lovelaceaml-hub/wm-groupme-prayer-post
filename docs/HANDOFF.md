@@ -21,6 +21,15 @@
 
 ## Change log
 
+### 2026-12-15: Morning Prayer member and admin Functions (pull request, not released)
+
+Branch `morning-prayer-member-actions`. Adds `mpgMember` and `mpgAdmin` (`functions/mpg-members.js`),
+adds them to `PINNED_FUNCTIONS` and the setup script, and adds `test/` (fake Firestore, made-up people).
+The GroupMe Functions' code is unchanged. Release this BEFORE the morning-prayer-app pull request.
+The new Functions need public invoke access, and the release account could not set access on
+2026-12-15 (see Current state), so the first release needs either that permission or a deploy from
+the Mac by Anthony.
+
 ### 2026-12-09: cleanup review, not released
 
 Branch `cleanup/2026-12-09`. Comment and doc fixes only (Friday preview has no Zoom block,
