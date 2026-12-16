@@ -125,7 +125,9 @@ function plainText(value, max) {
 }
 function safeReadingUrl(value) {
   try {
-    const u = new URL(String(value || ''));
+    const raw = String(value || '').trim();
+    // A few schedule rows hold a link without https:// in front.
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : 'https://' + raw);
     const ok = u.protocol === 'https:' && READING_HOSTS.some(h => u.hostname === h || u.hostname.endsWith('.' + h));
     return ok ? u.href : '';
   } catch { return ''; }
