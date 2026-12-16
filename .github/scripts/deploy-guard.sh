@@ -30,8 +30,10 @@ set -euo pipefail
 PROJECT="lv-wm-prayer"
 FIREBASE_TOOLS="firebase-tools@15"
 # The one list of Functions this repository releases (Anthony, 2026-09-28:
-# all three live GroupMe Functions). Changing the scope is a one-line edit here.
-PINNED_FUNCTIONS=(wmGroupmePost wmGroupmePostPreview wmScheduleSync)
+# all three live GroupMe Functions. The 2026-12-15 pull request adds mpgMember
+# and mpgAdmin, the Morning Prayer member and admin actions). Changing the scope
+# is a one-line edit here.
+PINNED_FUNCTIONS=(wmGroupmePost wmGroupmePostPreview wmScheduleSync mpgMember mpgAdmin)
 # Secret Manager secrets the code may read (defineSecret). Anything else fails closed.
 ALLOWED_SECRETS=(GROUPME_BOT_ID GROUPME_ACCESS_TOKEN)
 ROOT="${GUARD_REPO_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"

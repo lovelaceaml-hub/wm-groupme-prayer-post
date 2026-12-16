@@ -30,7 +30,7 @@ const API = 'https://api.groupme.com/v3';
 const FB = 'npx -y firebase-tools@15';
 // Name each function: lv-wm-prayer is shared with morning-prayer-app, and a
 // bare `--only functions` could delete or overwrite Functions it does not own.
-const ONLY = 'functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync';
+const ONLY = 'functions:wmGroupmePost,functions:wmGroupmePostPreview,functions:wmScheduleSync,functions:mpgMember,functions:mpgAdmin';
 const FB_ENV = { ...process.env, npm_config_cache: process.env.npm_config_cache || '/tmp/npm-cache' };
 
 const token = (process.env.GROUPME_TOKEN || '').trim();

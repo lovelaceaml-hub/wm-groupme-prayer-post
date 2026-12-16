@@ -21,6 +21,24 @@
 
 ## Change log
 
+### 2026-12-15: Morning Prayer member and admin Functions (pull request, not released)
+
+Branch `morning-prayer-member-actions`. Adds `mpgMember` and `mpgAdmin` (`functions/mpg-members.js`),
+adds them to `PINNED_FUNCTIONS` and the setup script, and adds `test/` (fake Firestore, made-up people).
+The GroupMe Functions' code is unchanged. Release this BEFORE the morning-prayer-app pull request.
+The new Functions need public invoke access, and the release account could not set access on
+2026-12-15 (see Current state), so the first release needs either that permission or a deploy from
+the Mac by Anthony.
+
+Follow-up commits on the same branch (coordinator review): the old admin PIN hash was readable by
+anyone, so an unlock with it only allows choosing a new PIN (`mustChange`); every other admin action
+is refused until then. New admin PINs are 6 digits (unlock still takes the old 4-digit PIN once).
+The member hash move now runs when the new admin PIN is chosen, and on later unlocks.
+
+Release order: 1. this repo's Functions; 2. morning-prayer-app Hosting; 3. Anthony unlocks Manage
+and chooses a new 6-digit admin PIN straight away; 4. morning-prayer-app "Firestore rules release"
+(removes the first-PIN exception, so the member list is fully read-only for browsers).
+
 ### 2026-12-09: cleanup review, not released
 
 Branch `cleanup/2026-12-09`. Comment and doc fixes only (Friday preview has no Zoom block,
