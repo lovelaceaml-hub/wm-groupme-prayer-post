@@ -25,15 +25,21 @@
    the browser-readable mpg_members/{slug}.pinHash and
    mpg_app/settings.adminPinHash. They are still accepted ("sha256-legacy"),
    moved into the private collections, and replaced by scrypt hashes on the
-   next correct PIN. The first admin unlock moves every remaining member hash
-   out of the public member list in one go.
+   next correct PIN. The old admin hash was world-readable, so an unlock with
+   it stores the upgrade with mustChange: true, and every admin action except
+   changePin, lock and unlock is refused until a new 6-digit PIN is chosen.
+   Choosing it (and every later unlock) moves the remaining member hashes out
+   of the public member list.
    ========================================================================== */
 
 const crypto = require('node:crypto');
 const { HttpsError } = require('firebase-functions/v2/https');
 
 const MEMBER_PIN = /^\d{6}$/;
-const ADMIN_PIN = /^\d{4}$/;
+// New admin PINs are 6 digits; unlock still takes the old 4-digit PIN until
+// it is changed (an old PIN always carries mustChange, see unlock below).
+const ADMIN_PIN = /^\d{6}$/;
+const ADMIN_UNLOCK_PIN = /^(\d{4}|\d{6})$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const APP_HOST = 'PRAY DAILY APP';
@@ -181,12 +187,17 @@ function createHandlers({ db, deleteField, now = () => Date.now(), fetchImpl = (
     return { record: null };
   }
 
-  async function requireAdmin(uid) {
+  async function requireAdmin(uid, action) {
     const [snap, pinSnap] = await Promise.all([sessions(uid).get(), adminPinRef.get()]);
     const s = snap.exists ? snap.data() : {};
     const ok = s.adminAt && now() - s.adminAt < ADMIN_SESSION_MS &&
       pinSnap.exists && !!s.adminVer && pinSnap.data().ver === s.adminVer;
     if (!ok) throw fail('permission-denied', 'Manage is locked on this device. Enter the admin PIN again.', { relock: 'admin' });
+    const record = pinSnap.data();
+    if (record.mustChange && action !== 'changePin') {
+      throw fail('failed-precondition', 'Choose a new 6-digit admin PIN before using Manage.', { mustChange: true });
+    }
+    return record;
   }
 
   /* Moves every SHA-256 hash still in the public member list into mpg_pins.
@@ -300,22 +311,29 @@ function createHandlers({ db, deleteField, now = () => Date.now(), fetchImpl = (
 
     if (action === 'unlock') {
       const pin = str(data.pin, 20);
-      if (!ADMIN_PIN.test(pin)) throw fail('invalid-argument', 'PIN must be exactly 4 digits.');
+      if (!ADMIN_UNLOCK_PIN.test(pin)) throw fail('invalid-argument', 'Enter the admin PIN (6 digits, or the old 4-digit PIN).');
       const left = await reserveAttempt('admin', ADMIN_TRIES, ADMIN_LOCK_MS);
       const { record, legacy } = await adminPinRecord();
       if (!record) throw fail('failed-precondition', 'No admin PIN is set up yet.');
       if (!(await pinMatches(record, pin, 'admin:'))) return wrongPin('admin', left, ADMIN_LOCK_MS);
       await limits('admin').delete();
       let ver = record.ver;
+      let mustChange = !!record.mustChange || !ADMIN_PIN.test(pin);
       if (record.algo !== 'scrypt' || !ver) {
-        const upgraded = await newPinRecord(pin, record.setAt || now());
+        // The old SHA-256 admin hash was readable by anyone: keep it working
+        // only long enough to choose a new PIN.
+        mustChange = true;
+        const upgraded = { ...(await newPinRecord(pin, record.setAt || now())), mustChange: true };
         await adminPinRef.set(upgraded);
         if (legacy) await settingsRef.set({ adminPinHash: deleteField(), adminPinSet: true }, { merge: true });
         ver = upgraded.ver;
+      } else if (mustChange && !record.mustChange) {
+        await adminPinRef.set({ mustChange: true }, { merge: true });
       }
       await sessions(uid).set({ adminAt: now(), adminVer: ver }, { merge: true });
+      if (mustChange) return { ok: true, mustChange: true, moved: 0 };
       const moved = await migrateMemberPins();
-      return { ok: true, moved };
+      return { ok: true, mustChange: false, moved };
     }
 
     if (action === 'lock') {
@@ -323,16 +341,18 @@ function createHandlers({ db, deleteField, now = () => Date.now(), fetchImpl = (
       return { ok: true };
     }
 
-    await requireAdmin(uid);
+    const current = await requireAdmin(uid, action);
 
     if (action === 'changePin') {
       const pin = str(data.pin, 20);
-      if (!ADMIN_PIN.test(pin)) throw fail('invalid-argument', 'Admin PIN must be exactly 4 digits.');
+      if (!ADMIN_PIN.test(pin)) throw fail('invalid-argument', 'The new admin PIN must be exactly 6 digits.');
+      if (await pinMatches(current, pin, 'admin:')) throw fail('invalid-argument', 'Choose a different PIN from the current one.');
       const record = await newPinRecord(pin, now());
       await adminPinRef.set(record);
       await settingsRef.set({ adminPinHash: deleteField(), adminPinSet: true }, { merge: true });
       await sessions(uid).set({ adminAt: now(), adminVer: record.ver }, { merge: true });
-      return { ok: true };
+      const moved = await migrateMemberPins();
+      return { ok: true, moved };
     }
 
     if (action === 'resetMemberPin') {

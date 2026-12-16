@@ -19,6 +19,12 @@ let db, clock, h, sheets;
 const call = (fn, uid, data) => h[fn]({ auth: uid ? { uid } : undefined, data });
 const member = (uid, data) => call('member', uid, data);
 const admin = (uid, data) => call('admin', uid, data);
+const NEW_ADMIN = '135790';
+// Unlock with the old public 4-digit PIN, then choose the new 6-digit one.
+async function adminReady(uid) {
+  await admin(uid, { action: 'unlock', pin: '4321' });
+  await admin(uid, { action: 'changePin', pin: NEW_ADMIN });
+}
 const rejectsWith = (promise, code, re) => assert.rejects(promise, e => e.code === code && (!re || re.test(e.message)));
 
 beforeEach(() => {
@@ -112,6 +118,21 @@ describe('member PINs', () => {
   });
 });
 
+describe('a pinHash written by a browser before the rules release', () => {
+  it('cannot take over a member whose PIN is already private', async () => {
+    await member('owner', { action: 'createPin', slug: 'pat-example', pin: '246810' });
+    // What the old first-PIN rule still allows: any browser sets pinHash when it is empty.
+    await db.collection('mpg_members').doc('pat-example').update({ pinHash: sha('pat-example:999999'), pinSetAt: 1 });
+    await rejectsWith(member('intruder', { action: 'verifyPin', slug: 'pat-example', pin: '999999' }), 'permission-denied', /Wrong PIN/);
+    await rejectsWith(member('intruder', { action: 'createPin', slug: 'pat-example', pin: '999999' }), 'already-exists');
+    const before = db.data('mpg_pins/pat-example');
+    await adminReady('admin-dev'); // runs the member hash move
+    assert.deepEqual(db.data('mpg_pins/pat-example'), before);
+    assert.equal(db.data('mpg_members/pat-example').pinHash, '');
+    await member('owner', { action: 'verifyPin', slug: 'pat-example', pin: '246810' });
+  });
+});
+
 describe('tap-to-mark attendance', () => {
   beforeEach(async () => { await member('dev-1', { action: 'verifyPin', slug: 'sam-sample', pin: '111111' }); });
 
@@ -139,19 +160,38 @@ describe('tap-to-mark attendance', () => {
 });
 
 describe('admin', () => {
-  it('unlocking with the old admin PIN moves every public PIN hash into private storage', async () => {
-    assert.deepEqual(await admin('admin-dev', { action: 'unlock', pin: '4321' }), { ok: true, moved: 1 });
+  it('the old public admin PIN unlocks only far enough to choose a new 6-digit PIN', async () => {
+    assert.deepEqual(await admin('admin-dev', { action: 'unlock', pin: '4321' }), { ok: true, mustChange: true, moved: 0 });
     const settings = db.data('mpg_app/settings');
     assert.equal('adminPinHash' in settings, false);
     assert.equal(settings.adminPinSet, true);
-    assert.equal(db.data('mpg_private/adminPin').algo, 'scrypt');
+    assert.equal(db.data('mpg_private/adminPin').mustChange, true);
+    // Nothing moves and nothing else is allowed until a new PIN is chosen.
+    assert.equal(db.data('mpg_members/sam-sample').pinHash, sha('sam-sample:111111'));
+    for (const data of [{ action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/2' }, { action: 'resetMemberPin', slug: 'sam-sample' }, { action: 'syncRoster' }]) {
+      await rejectsWith(admin('admin-dev', data), 'failed-precondition', /Choose a new 6-digit admin PIN/);
+    }
+    await assert.rejects(admin('admin-dev', { action: 'syncRoster' }), e => e.details && e.details.mustChange === true);
+    // Unlocking again (another device, or later) still asks for the change.
+    assert.equal((await admin('laptop', { action: 'unlock', pin: '4321' })).mustChange, true);
+    await rejectsWith(admin('admin-dev', { action: 'changePin', pin: '8642' }), 'invalid-argument', /6 digits/);
+    assert.deepEqual(await admin('admin-dev', { action: 'changePin', pin: NEW_ADMIN }), { ok: true, moved: 1 });
+    assert.equal('mustChange' in db.data('mpg_private/adminPin'), false);
     assert.equal(db.data('mpg_members/sam-sample').pinHash, '');
     assert.equal(db.data('mpg_pins/sam-sample').algo, 'sha256-legacy');
+    await admin('admin-dev', { action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/2' });
+    // The old 4-digit PIN no longer opens Manage; the new one does, with no change step.
+    await rejectsWith(admin('laptop', { action: 'unlock', pin: '4321' }), 'permission-denied', /Wrong PIN/);
+    assert.deepEqual(await admin('laptop', { action: 'unlock', pin: NEW_ADMIN }), { ok: true, mustChange: false, moved: 0 });
     // The member's old PIN keeps working after the move.
     assert.deepEqual(await member('dev-1', { action: 'verifyPin', slug: 'sam-sample', pin: '111111' }), { ok: true });
     assert.equal(db.data('mpg_pins/sam-sample').algo, 'scrypt');
-    // Running it again changes nothing.
-    assert.equal(await h.migrateMemberPins(), 0);
+  });
+
+  it('a new admin PIN cannot be the current one', async () => {
+    await adminReady('admin-dev');
+    await rejectsWith(admin('admin-dev', { action: 'changePin', pin: NEW_ADMIN }), 'invalid-argument', /different PIN/);
+    await admin('admin-dev', { action: 'changePin', pin: '246802' });
   });
 
   it('five wrong admin PINs lock Manage for an hour on every device', async () => {
@@ -159,11 +199,12 @@ describe('admin', () => {
     await rejectsWith(admin('dev-9', { action: 'unlock', pin: '4321' }), 'resource-exhausted', /60 minutes/);
     clock += 61 * 60 * 1000;
     await admin('dev-9', { action: 'unlock', pin: '4321' });
+    await rejectsWith(admin('dev-9', { action: 'unlock', pin: '12345' }), 'invalid-argument');
   });
 
   it('admin actions need an unlocked session that has not expired', async () => {
     await rejectsWith(admin('admin-dev', { action: 'resetMemberPin', slug: 'sam-sample' }), 'permission-denied', /Manage is locked/);
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     await admin('admin-dev', { action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/2' });
     clock += 8 * DAY;
     await rejectsWith(admin('admin-dev', { action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/3' }), 'permission-denied');
@@ -171,25 +212,25 @@ describe('admin', () => {
   });
 
   it('lock ends the admin session', async () => {
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     await admin('admin-dev', { action: 'lock' });
     await rejectsWith(admin('admin-dev', { action: 'resetMemberPin', slug: 'sam-sample' }), 'permission-denied');
   });
 
   it('changing the admin PIN locks Manage on every other device', async () => {
-    await admin('phone', { action: 'unlock', pin: '4321' });
-    await admin('laptop', { action: 'unlock', pin: '4321' });
-    await admin('phone', { action: 'changePin', pin: '8642' });
+    await adminReady('phone');
+    await admin('laptop', { action: 'unlock', pin: NEW_ADMIN });
+    await admin('phone', { action: 'changePin', pin: '864200' });
     await admin('phone', { action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/4' });
     await rejectsWith(admin('laptop', { action: 'saveSetting', key: 'zoomUrl', value: 'https://zoom.us/j/5' }), 'permission-denied');
-    await rejectsWith(admin('laptop', { action: 'unlock', pin: '4321' }), 'permission-denied', /Wrong PIN/);
-    await admin('laptop', { action: 'unlock', pin: '8642' });
+    await rejectsWith(admin('laptop', { action: 'unlock', pin: NEW_ADMIN }), 'permission-denied', /Wrong PIN/);
+    await admin('laptop', { action: 'unlock', pin: '864200' });
     await rejectsWith(admin('phone', { action: 'changePin', pin: '12' }), 'invalid-argument');
   });
 
   it('a PIN reset clears the member PIN and ends their sessions', async () => {
     await member('dev-1', { action: 'verifyPin', slug: 'sam-sample', pin: '111111' });
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     await admin('admin-dev', { action: 'resetMemberPin', slug: 'sam-sample' });
     assert.equal(db.data('mpg_pins/sam-sample'), undefined);
     assert.equal(db.data('mpg_members/sam-sample').hasPin, false);
@@ -199,7 +240,7 @@ describe('admin', () => {
   });
 
   it('settings accept only known keys and safe links', async () => {
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     await rejectsWith(admin('admin-dev', { action: 'saveSetting', key: 'adminPinHash', value: 'x' }), 'invalid-argument');
     await rejectsWith(admin('admin-dev', { action: 'saveSetting', key: 'zoomUrl', value: 'https://evil.example/zoom.us' }), 'invalid-argument', /zoom\.us/);
     await rejectsWith(admin('admin-dev', { action: 'saveSetting', key: 'rosterCsvUrl', value: 'http://169.254.169.254/' }), 'invalid-argument', /docs\.google\.com/);
@@ -227,7 +268,7 @@ describe('roster and Zoom attendance sync', () => {
   it('updates names, teams and Zoom marks without touching PINs or self-marks', async () => {
     await member('dev-1', { action: 'createPin', slug: 'pat-example', pin: '246810' });
     await member('dev-1', { action: 'markAttendance', slug: 'pat-example', date: '2099-01-05', attended: true });
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     sheets[SHEET + '&r'] = roster;
     sheets[SHEET + '&a'] = attendance;
     const { note } = await admin('admin-dev', { action: 'syncRoster' });
@@ -247,7 +288,7 @@ describe('roster and Zoom attendance sync', () => {
   });
 
   it('refuses a short roster and reports a missing link', async () => {
-    await admin('admin-dev', { action: 'unlock', pin: '4321' });
+    await adminReady('admin-dev');
     sheets[SHEET + '&r'] = 'Team 1,Pat Example';
     const { note } = await admin('admin-dev', { action: 'syncRoster' });
     assert.match(note, /Roster: failed, only 1 roster rows parsed/);
