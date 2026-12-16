@@ -21,7 +21,10 @@
 
 ## Change log
 
-### 2026-12-15: Morning Prayer member and admin Functions (pull request, not released)
+### 2026-12-15: Morning Prayer member and admin Functions (released December 15)
+
+Both were deployed from the Mac with the Firebase CLI, because the release account may not make a Function callable.
+Only `mpgMember` and `mpgAdmin` were deployed; the GroupMe Functions were not touched and the post is still paused.
 
 Branch `morning-prayer-member-actions`. Adds `mpgMember` and `mpgAdmin` (`functions/mpg-members.js`),
 adds them to `PINNED_FUNCTIONS` and the setup script, and adds `test/` (fake Firestore, made-up people).
