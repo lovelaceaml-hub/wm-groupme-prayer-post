@@ -7,16 +7,17 @@
   secrets are kept. Resuming is Anthony's call only.
 - **Schedule sync: live.** `wmScheduleSync` runs every 30 minutes from 7 AM to 10:30 PM Pacific
   and keeps the Morning Prayer app's hosts current (https://lv-wm-prayer.web.app).
-- **Preview endpoint: live.**
+- **Preview endpoint: live, private since 2026-12-15.** It answers 403 to the public.
   https://us-central1-lv-wm-prayer.cloudfunctions.net/wmGroupmePostPreview
 - **Runtime:** Node.js 22 on all three functions since 2026-10-02 06:55 UTC.
 - **Release button works.** First real run: 2026-10-02 06:53 UTC,
   https://github.com/lovelaceaml-hub/wm-groupme-prayer-post/actions/runs/36975719008 (green, all
   three functions updated).
-- **Main is ahead of live (checked 2026-12-09 from GitHub).** Review PR #6, merged 2026-11-04 as
-  `8a375c9`, was never released: the 2026-10-02 run above is still the only release run. The live
-  functions run the October code, so none of the 2026-11-03 changes below are in production yet.
-  Releasing is Anthony's call. Open PRs: none.
+- **Live matches main at `12e1cfa` (released 2026-12-15 Pacific).** Release run 49732052959 is marked failed:
+  it updated `wmGroupmePost` and `wmScheduleSync`, then could not make the preview private, because the release
+  account may not change who can call a function. `wmGroupmePostPreview` was deployed from the Mac with the
+  Firebase CLI. Until that account gets the permission, a release that changes the preview's access fails again.
+- The release did not turn the nightly post back on. It is still paused.
 
 ## Change log
 
@@ -75,6 +76,6 @@ Evidence:
 ## Next work (none urgent)
 
 1. Done 2026-11-03 (setup script narrowed, Actions v5, pause guard removed). See the review doc
-   for what is left: dependency majors, moving the Zoom details out of code, the public preview.
+   for what is left: dependency majors, moving the Zoom details out of code. (The preview is private since 2026-12-15.)
 2. Node.js 22 updates end 2027-10-31 (the guard warns from 2027-04-30). Rotate the deploy key by
    2027-09-29.
