@@ -111,7 +111,26 @@ async function effectiveDay(iso) {
   const reading = entry ? (entry.reading || '') : '';
   const readingUrl = entry ? (entry.readingUrl || '') : '';
   const readingTitle = entry ? (entry.readingTitle || '') : '';
-  return { host, event, reading, readingUrl, readingTitle };
+  return {
+    host: plainText(host, 60), event: plainText(event, 80), reading: plainText(reading, 120),
+    readingUrl: safeReadingUrl(readingUrl), readingTitle: plainText(readingTitle, 120)
+  };
+}
+
+// Browsers of the Morning Prayer app may write these documents (anonymous sign-in), so
+// nothing from them reaches the group as a link unless it points at a known site.
+const READING_HOSTS = ['watv.org', 'docs.google.com', 'drive.google.com'];
+function plainText(value, max) {
+  return String(value || '').replace(/https?:\/\/\S+|www\.\S+/gi, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+function safeReadingUrl(value) {
+  try {
+    const raw = String(value || '').trim();
+    // A few schedule rows hold a link without https:// in front.
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : 'https://' + raw);
+    const ok = u.protocol === 'https:' && READING_HOSTS.some(h => u.hostname === h || u.hostname.endsWith('.' + h));
+    return ok ? u.href : '';
+  } catch { return ''; }
 }
 
 /* ---- PWP goals (mpg_app/pwp, written by morning-prayer-app from the PWP sheet) ---- */
@@ -416,8 +435,10 @@ exports.wmGroupmePost = onSchedule(
    scenario can be checked safely:
      /wmGroupmePostPreview                 -> tomorrow (what runs tonight)
      /wmGroupmePostPreview?date=2026-07-20 -> the post featuring Mon Jul 20
-   The schedule is already world-readable via Firestore rules. */
-exports.wmGroupmePostPreview = onRequest({ region: REGION }, async (req, res) => {
+   The response carries the Zoom link and passcode, so it is private: call it
+   with an identity token, e.g.
+     curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" <url> */
+exports.wmGroupmePostPreview = onRequest({ region: REGION, invoker: 'private' }, async (req, res) => {
   const q = (req.query.date || '').toString();
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(q) && addDaysISO(q, 0) === q; // rejects 2026-13-45
   const iso = valid ? q : addDaysISO(laToday(new Date()), 1);
